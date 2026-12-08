@@ -11,8 +11,18 @@ export const DEFAULT_CONTAINER_TYPES = [
     'Swab',
 ];
 
+// The starting timezone: LAB_TIMEZONE if it names a real zone, else the server's.
 function defaultTimezone() {
-    return process.env.LAB_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    for (const zone of [process.env.LAB_TIMEZONE, Intl.DateTimeFormat().resolvedOptions().timeZone]) {
+        if (!zone) continue;
+        try {
+            new Intl.DateTimeFormat('en', { timeZone: zone });
+            return zone;
+        } catch {
+            // not a timezone name; try the next one
+        }
+    }
+    return 'UTC';
 }
 
 // Lab-wide settings: one document with _id 'lab'.

@@ -25,7 +25,8 @@ In **Project Settings → Environment Variables**, set:
 | `BETTER_AUTH_SECRET` | A long random value (`openssl rand -base64 32`) |
 | `BETTER_AUTH_URL` | The production address, for example `https://scopex.example.org` |
 | `STORAGE_DRIVER` | `vercel-blob` |
-| `DEMO_MODE` | Optional: `true` lists two test accounts on the sign-in screen (see [demo mode](#trying-it-out-demo-mode)) |
+| `LAB_TIMEZONE` | Recommended. The lab's timezone (IANA name, for example `Africa/Cairo` or `Asia/Riyadh`). Accession numbers (`YYMMDD-NNNN`) use the date in this zone. It only sets the starting value: after that, admins change it in **Admin → Lab settings**. Without it, Vercel uses UTC. |
+| `DEMO_MODE` | Optional: `true` lists three test accounts on the sign-in screen (see [demo mode](#trying-it-out-demo-mode)) |
 
 Preview deployments use their own URL automatically; you don't need to set `BETTER_AUTH_URL` for them.
 
@@ -47,4 +48,4 @@ Then sign in at your Vercel URL and add the rest of your staff from the **Users*
 
 ## Trying it out: demo mode
 
-Set `DEMO_MODE=true` to skip creating an admin. Scopex then creates two test accounts, **Demo Admin** and **Demo Technician**, and lists them on the sign-in screen: one click signs you in. Anyone who can open the site can do the same, as admin too, so use demo mode only with test data, never on an install that holds real patient data. Set it back to `false` (or remove it) to hide the accounts; they stay in the database until an admin deactivates them on the **Users** page.
+Set `DEMO_MODE=true` to skip creating an admin. Scopex then creates three test accounts, **Demo Admin**, **Demo Technician** and **Demo Verifier** (so you can try two-person verification), loads the example test catalogue, and lists the accounts on the sign-in screen: one click signs you in. Anyone who can open the site can do the same, as admin too, so use demo mode only with test data, never on an install that holds real patient data. Set it back to `false` (or remove it) to hide the accounts; they stay in the database until an admin deactivates them on the **Users** page.
