@@ -1,0 +1,110 @@
+# Scopex roadmap and design decisions
+
+This file records where Scopex is going and the decisions that later work must respect. Each phase gets its own detailed plan before work starts; this page is the summary those plans build on.
+
+## Goal
+
+A general-purpose, open-source laboratory information system (AGPL-3.0) that any lab can install. It:
+
+- imports reports (CSV/Excel, HL7 files, PDF attachments);
+- reads results from analyzers (ASTM and HL7, serial and TCP);
+- prints its own specimen barcode labels;
+- exchanges HL7 with EMRs (ORU^R01 out, ORM/OML orders in, file/SFTP export) and offers FHIR R4.
+
+Scopex is not a certified medical device. Each lab validates its own installation (see the README).
+
+## Architecture
+
+```
+Browser (React) ──HTTPS session──┐
+EMR FHIR client ──HTTPS (OAuth)──┼──► Scopex API: one Express app  /api/v1/*, /fhir/r4/*
+                                 │      runs as: Docker container (reference) | Vercel function (optional)
+                                 │      MongoDB (replica set) · file storage adapter (disk | S3 | Vercel Blob)
+                                 │      ▲ outbound HTTPS only, signed requests
+Lab bridge (Node service) ──────────────┘   push: inbound messages/results · pull: jobs, config, order cache
+  local durable queue (node:sqlite) · drivers: ASTM E1381/E1394 (serial|TCP), HL7 v2/MLLP
+  EMR side: MLLP in (ORM^O01, OML^O21) / out (ORU^R01 + ACK), file drop, SFTP, LAN FHIR push
+  label printers: ZPL to Zebra-type printers
+```
+
+- **Docker Compose is the reference install** (a lab server or any cloud). Vercel with MongoDB Atlas is also supported.
+- **The API never holds a socket to lab devices.** Anything outbound to the lab or an EMR is an **outbox job** that the bridge leases and acknowledges. This works the same whether the API runs on Vercel, in the cloud, or in the lab, where the bridge can be another container in the same Compose file.
+- **The bridge acknowledges analyzers and EMRs only after writing to its local queue**, so it works through internet outages.
+- **Idempotency keys come from message content.** For HL7 that is the sender plus MSH-10; for ASTM it is the instrument, specimen, test and time. Replays never duplicate results.
+- **No reliance on platform cron.** Expired outbox leases are reclaimed when the bridge pulls.
+
+## Standing decisions
+
+- **License AGPL-3.0.** CI checks that every production dependency's license is compatible (`scripts/check-licenses.mjs`).
+- **Auth: better-auth**, self-hosted, no third-party identity service.
+  - Email and password, admin-created users only.
+  - Roles technician, verifier and admin.
+  - Built-in rate limiting.
+  - TOTP two-factor sign-in for verifiers and admins (Phase 2c).
+- **One Express app** serves Docker, local development and Vercel.
+- **Storage adapter** chosen by environment variable: local disk (default), private Vercel Blob, S3-compatible later.
+- **Our own HL7 v2, MLLP and ASTM codecs.** They are small, give exact control over framing and ACK timing, and are tested with fixtures.
+- **Libraries:**
+  - `serialport` for RS-232.
+  - `papaparse` and `read-excel-file` for imports; npm `xlsx` is stale and has CVEs.
+  - `@medplum/fhirtypes` for FHIR types.
+  - `pino` with redaction: no patient data in logs.
+  - `zod` for every API and bridge contract.
+- **Configurable test catalogue.** Each lab defines its own panels, analytes, units, reference ranges, critical limits and LOINC codes. The six original report templates ship as an example catalogue.
+- **Legacy records are never exported.** The free-text `FormSubmission` reports from before Phase 2 stay read-only under "Legacy reports" and are excluded from every HL7, FHIR and file output.
+- **Released results are never edited in place.** A correction is a new version that goes through review again; the history is kept.
+- **Two-person verification** by default: whoever entered a result cannot verify it. Admins can switch this off for one-person labs, and the switch is audited.
+- **Monorepo and TypeScript arrive in Phase 3**, when shared protocol code first exists (`packages/web|api|bridge|shared`).
+- **Synthetic data only** in fixtures, screenshots and tests.
+- **UI text lives in one place** (`src/i18n/`), so the community can add languages.
+
+## Phases
+
+| Phase | Goal | Status |
+|---|---|---|
+| 0 Open-source groundwork | License, docs, environment hygiene, CI | Done |
+| 1 Foundation | Login, roles, audit log, storage adapter, single API, Docker Compose | Done |
+| 2 Core LIS | 2a: catalogue, patients, orders, specimen barcodes and browser label printing. 2b: result entry, review → verify → release, corrections, printable patient report. 2c: two-factor sign-in, tamper-evident audit log | In progress |
+| 3 Imports + monorepo | Workspaces and TypeScript with a `shared` package; CSV/XLSX mapping wizard, HL7 file import, PDF attachments | |
+| 4 Bridge + analyzers | Bridge service (also a Compose service), ASTM/HL7 drivers, simulator, ZPL label printing, instruments and message-log pages | |
+| 5 EMR interface | ORM/OML in, ORU^R01 out with ACK, retry and dead-letter handling; file/SFTP export; resend | |
+| 6 FHIR R4 | Patient, ServiceRequest, DiagnosticReport and Observation read and search; SMART backend auth | |
+| 7 Release readiness | Backup/restore docs, monitoring hooks, load test, validation toolkit, v1.0 release | |
+
+## Target data model
+
+Built up over Phases 2–5:
+
+- `patients`
+- `panels` with their analytes (code, LOINC, units, reference ranges by sex and age, critical limits)
+- `orders` (accession number; source manual, HL7, FHIR, import or legacy)
+- `specimens` (barcode, container type, label printed at and by)
+- `reports` (versioned; draft → awaiting review → released, with corrections; flags N/L/H/LL/HH/A)
+- `instruments` and `bridges`
+- `printers`
+- `endpoints`
+- `messages` (raw in and out, ACK status)
+- `outbox`
+- `unmatchedResults`
+- `attachments`
+- `auditLog` (append-only, hash-chained from Phase 2c)
+
+## Specimen labels
+
+- **Accession numbers** are `YYMMDD-NNNN`, from an atomic per-day counter in the lab's timezone.
+- **One barcode per specimen container.** It is 12 digits: the accession plus a two-digit container index, encoded as Code 128 set C.
+- **Phase 2** prints from the browser with label-sized print CSS. This works with any printer the operating system knows, including label printers.
+- **Phase 4** adds direct ZPL printing through the bridge.
+- **The label layout is configurable per lab.**
+
+## Open items for later phases
+
+- **Bridge polling interval**: a trade-off between the number of API calls and how fresh the analyzer's order cache is.
+- **Analyzer profiles**: the community adds per-instrument driver profiles in `docs/instruments/`; the simulator covers development.
+- **Validation toolkit (Phase 7)**: Scopex can't be certified on a lab's behalf, so it ships what labs need to validate their own install:
+  - the audit trail;
+  - e-signatures on verification;
+  - retention settings;
+  - a scripted test suite they can run and keep as evidence;
+  - docs mapping features to ISO 15189 and CLIA/CAP.
+- **Data residency** is each lab's choice, through where it hosts Scopex.
