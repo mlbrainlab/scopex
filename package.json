@@ -1,7 +1,12 @@
 {
   "name": "scopex",
   "version": "0.1.0",
-  "description": "Lab Web App for handling lab reports and submissions",
+  "description": "Open-source laboratory information system: report entry, analyzer interfaces, HL7/FHIR exchange",
+  "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mlbrainlab/scopex.git"
+  },
   "main": "server.js",
   "private": true,
   "dependencies": {
