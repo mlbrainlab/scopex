@@ -7,7 +7,7 @@ const FormSubmission = require('./models/FormSubmission');
 
 // Load environment variables
 const envFile = process.env.NODE_ENV === 'production' ? '.env.production' : '.env.local';
-require('dotenv').config({ path: envFile });
+require('dotenv').config({ path: envFile, quiet: true });
 
 const app = express();
 
@@ -109,11 +109,12 @@ if (process.env.NODE_ENV === 'production') {
 
 // Serve static files from the React app (only in production)
 if (process.env.NODE_ENV === 'production') {
-    app.use(express.static(path.join(__dirname, 'client/build')));
+    app.use(express.static(path.join(__dirname, 'build')));
 
     // Catch-all route to serve React's index.html for any non-API routes
-    app.get('*', (req, res) => {
-        res.sendFile(path.join(__dirname, 'client/build', 'index.html'));
+    // (Express 5 needs a named wildcard instead of '*')
+    app.get('/{*splat}', (req, res) => {
+        res.sendFile(path.join(__dirname, 'build', 'index.html'));
     });
 }
 

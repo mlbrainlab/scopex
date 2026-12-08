@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import TemplateForm from './TemplateForm';
 import axios from 'axios';
-import 'react-toastify/dist/ReactToastify.css';
 import './MainPage.css'; // Include custom styles
 
 // Assuming your Vercel app's base URL is stored in an environment variable
-const apiBaseUrl = process.env.REACT_APP_API_URL;
+// API calls are same-origin: Vercel serves /api next to the app, and Vite proxies /api in development.
+const apiBaseUrl = '';
 
 const templates = [
     {

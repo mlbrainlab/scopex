@@ -50,7 +50,7 @@ function Dashboard() {
 
     const fetchSubmissions = async () => {
         try {
-            const response = await axios.get(`${process.env.REACT_APP_API_URL}/api/form-submissions`);
+            const response = await axios.get('/api/form-submissions');
             setSubmissions(response.data);
             setFilteredSubmissions(response.data);
         } catch (error) {

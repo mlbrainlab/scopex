@@ -4,10 +4,7 @@ const FormSubmission = require('../models/FormSubmission');
 const MONGO_URI = process.env.MONGO_URI;
 
 if (!mongoose.connection.readyState) {
-    mongoose.connect(MONGO_URI, {
-        useNewUrlParser: true,
-        useUnifiedTopology: true,
-    });
+    mongoose.connect(MONGO_URI);
 }
 
 module.exports = async function handler(req, res) {

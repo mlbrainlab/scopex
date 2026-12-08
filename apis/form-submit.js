@@ -10,10 +10,7 @@ if (!MONGO_URI || (!MONGO_URI.startsWith('mongodb://') && !MONGO_URI.startsWith(
 }
 
 if (!mongoose.connection.readyState) {
-    mongoose.connect(MONGO_URI, {
-        useNewUrlParser: true,
-        useUnifiedTopology: true,
-    }).then(() => console.log('MongoDB connected successfully'))
+    mongoose.connect(MONGO_URI).then(() => console.log('MongoDB connected successfully'))
       .catch(err => console.error('Error connecting to MongoDB:', err));
 }
 
