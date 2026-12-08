@@ -23,3 +23,5 @@ yarn-error.log*
 
 # uploads
 /uploads
+# Environment files with secrets
+.env.production
