@@ -12,8 +12,13 @@ export default defineConfig({
     server: {
         port: 3000,
         // In development the Express server (npm run server) answers /api.
+        // Drop the Origin header so server.js's CORS allowlist doesn't reject
+        // proxied calls when Vite falls back to a port other than 3000.
         proxy: {
-            '/api': 'http://localhost:4600',
+            '/api': {
+                target: 'http://localhost:4600',
+                configure: (proxy) => proxy.on('proxyReq', (req) => req.removeHeader('origin')),
+            },
         },
     },
     test: {

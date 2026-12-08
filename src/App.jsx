@@ -1,23 +1,42 @@
-import React from 'react';
-import { BrowserRouter as Router, Routes, Route } from 'react-router';
-import MainPage from './components/MainPage';
-import TemplateForm from './components/TemplateForm';
-import Navbar from './components/Navbar';
-import Dashboard from './components/Dashboard';
-import Footer from './components/Footer';  // Import Footer
+import { lazy, Suspense } from 'react';
+import { BrowserRouter, Route, Routes } from 'react-router';
+import Layout from './components/Layout';
+import { ToastProvider } from './components/Toast';
+import OrdersPage from './pages/OrdersPage';
 
-function App() {
+// Chart.js only loads when someone opens the dashboard.
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+
+export default function App() {
     return (
-        <Router>
-            <Navbar />
-            <Routes>
-                <Route path="/" element={<MainPage />} /> {/* Default route */}
-                <Route path="/" element={<TemplateForm />} />
-                <Route path="/admin" element={<Dashboard />} />
-            </Routes>
-            <Footer />  {/* Include Footer at the bottom */}
-        </Router>
+        <ToastProvider>
+            <BrowserRouter>
+                <Routes>
+                    <Route element={<Layout />}>
+                        <Route index element={<OrdersPage />} />
+                        <Route
+                            path="admin"
+                            element={
+                                <Suspense fallback={<p className="muted">Loading dashboard…</p>}>
+                                    <DashboardPage />
+                                </Suspense>
+                            }
+                        />
+                        <Route path="*" element={<NotFound />} />
+                    </Route>
+                </Routes>
+            </BrowserRouter>
+        </ToastProvider>
     );
 }
 
-export default App;
+function NotFound() {
+    return (
+        <div className="page-header">
+            <div>
+                <h1>Page not found</h1>
+                <p className="page-lede">Use the navigation above to get back to lab orders.</p>
+            </div>
+        </div>
+    );
+}
