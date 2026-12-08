@@ -187,9 +187,7 @@ code {
 }
 
 .brand img {
-    background: #fff;
-    border-radius: 8px;
-    padding: 2px;
+    display: block;
 }
 
 .brand-name {
@@ -1133,10 +1131,7 @@ textarea.input {
 }
 
 .login-brand img {
-    background: #fff;
-    border-radius: 10px;
-    padding: 3px;
-    border: 1px solid var(--border);
+    display: block;
 }
 
 .login-brand h1 {

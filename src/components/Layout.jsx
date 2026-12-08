@@ -12,7 +12,7 @@ export default function Layout() {
             <header className="topbar">
                 <div className="topbar-inner">
                     <NavLink to="/" className="brand" aria-label="Scopex home">
-                        <img src="/logo-mark.png" alt="" width="32" height="32" />
+                        <img src="/logo-mark.svg" alt="" width="32" height="32" />
                         <span className="brand-name">Scopex</span>
                         <span className="brand-sub">Lab reporting</span>
                     </NavLink>

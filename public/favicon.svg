@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Scopex">
+<rect width="512" height="512" rx="112" fill="#0f2a4a"/>
+<circle cx="256" cy="256" r="168" fill="#e8f1fc" stroke="#257de0" stroke-width="24"/>
+<path d="M256 112v40M256 360v40M112 256h40M360 256h40" stroke="#257de0" stroke-width="18" stroke-linecap="round"/>
+<ellipse cx="252" cy="260" rx="82" ry="64" transform="rotate(-24 252 260)" fill="#257de0"/>
+<circle cx="276" cy="246" r="24" fill="#0f2a4a"/>
+</svg>

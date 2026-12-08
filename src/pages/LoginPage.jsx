@@ -51,7 +51,7 @@ export default function LoginPage() {
         <div className="login-screen">
             <form className="card login-card" onSubmit={submit} noValidate>
                 <div className="login-brand">
-                    <img src="/logo-mark.png" alt="" width="44" height="44" />
+                    <img src="/logo-mark.svg" alt="" width="44" height="44" />
                     <div>
                         <h1>Scopex</h1>
                         <p className="muted">Sign in to the lab system</p>
