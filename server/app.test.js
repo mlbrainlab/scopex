@@ -223,6 +223,7 @@ describe('logging', () => {
         });
         const log = createLogger({ level: 'info', destination: sink });
         log.info({ formData: { Hemoglobin: '13.1' }, patientName: 'Test Patient', user: { email: 'tech@lab.test' } }, 'x');
+        log.info({ patient: { familyName: 'Zedperson', dob: '1971-02-03' }, mrn: 'MRN-555', report: { values: [{ key: 'Hb', value: '9.9' }], comment: 'Sample note' } }, 'y');
 
         const express = (await import('express')).default;
         const mini = express();
@@ -234,6 +235,7 @@ describe('logging', () => {
         expect(out).not.toContain('Test Patient');
         expect(out).not.toContain('13.1');
         expect(out).not.toContain('tech@lab.test');
+        for (const secret of ['Zedperson', '1971-02-03', 'MRN-555', '9.9', 'Sample note']) expect(out).not.toContain(secret);
         expect(out).toContain('"path":"/r"');
     });
 });
@@ -272,11 +274,12 @@ describe('demo mode', () => {
         expect(second.body).toEqual(first.body);
         expect(first.headers['cache-control']).toBe('no-store');
         const accounts = first.body.accounts;
-        expect(accounts.map((a) => a.role).sort()).toEqual(['admin', 'technician']);
+        expect(accounts.map((a) => a.role).sort()).toEqual(['admin', 'technician', 'verifier']);
 
         await request(demoApp).get('/api/v1/demo/accounts');
         const { default: mongoose } = await import('mongoose');
-        expect(await mongoose.connection.collection('user').countDocuments({ email: /@demo\.test$/ })).toBe(2);
+        expect(await mongoose.connection.collection('user').countDocuments({ email: /@demo\.test$/ })).toBe(3);
+        expect(await mongoose.connection.collection('panels').countDocuments({ example: true })).toBe(6);
 
         for (const account of accounts) {
             const agent = request.agent(demoApp);
@@ -285,6 +288,6 @@ describe('demo mode', () => {
             const session = await agent.get('/api/auth/get-session');
             expect(session.body.user.role).toBe(account.role);
         }
-        expect(await AuditLog.countDocuments({ action: 'user.create-demo' })).toBe(2);
+        expect(await AuditLog.countDocuments({ action: 'user.create-demo' })).toBe(3);
     });
 });

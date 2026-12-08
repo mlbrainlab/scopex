@@ -29,6 +29,38 @@ export async function fetchSubmissions() {
     return Array.isArray(data) ? data : [];
 }
 
+// ---------- Lab settings, catalogue, patients, orders, specimens ----------
+
+export const fetchSettings = () => http.get('/settings').then((r) => r.data);
+export const saveSettings = (changes) => http.put('/settings', changes).then((r) => r.data);
+
+export const fetchPanels = () => http.get('/panels').then((r) => r.data);
+export const createPanel = (panel) => http.post('/panels', panel).then((r) => r.data);
+export const updatePanel = (code, panel) => http.patch(`/panels/${encodeURIComponent(code)}`, panel).then((r) => r.data);
+export const loadExamplePanels = () => http.post('/panels/examples').then((r) => r.data);
+
+export const fetchPatients = (q) => http.get('/patients', { params: q ? { q } : {} }).then((r) => r.data);
+export const fetchPatient = (id) => http.get(`/patients/${encodeURIComponent(id)}`).then((r) => r.data);
+export const createPatient = (patient) => http.post('/patients', patient).then((r) => r.data);
+export const updatePatient = (id, changes) => http.patch(`/patients/${encodeURIComponent(id)}`, changes).then((r) => r.data);
+
+export const fetchOrders = (params) => http.get('/orders', { params }).then((r) => r.data);
+export const fetchOrder = (accession) => http.get(`/orders/${encodeURIComponent(accession)}`).then((r) => r.data);
+export const createOrder = (order) => http.post('/orders', order).then((r) => r.data);
+export const cancelOrder = (accession, reason) => http.post(`/orders/${encodeURIComponent(accession)}/cancel`, { reason }).then((r) => r.data);
+
+const specimenAction = (id, action, body = {}) => http.post(`/specimens/${encodeURIComponent(id)}/${action}`, body).then((r) => r.data);
+export const collectSpecimen = (id) => specimenAction(id, 'collect');
+export const receiveSpecimen = (id) => specimenAction(id, 'receive');
+export const rejectSpecimen = (id, reason) => specimenAction(id, 'reject', { reason });
+export const receiveByBarcode = (barcode) => http.post('/specimens/receive', { barcode }).then((r) => r.data);
+export const markLabelsPrinted = (ids) => http.post('/specimens/labels-printed', { ids }).then((r) => r.data);
+
+// The server's message for a failed request, or a fallback.
+export function errorMessage(err, fallback) {
+    return err?.response?.data?.error ?? fallback;
+}
+
 // Test accounts listed on the sign-in screen. The API only offers them when
 // DEMO_MODE is on; otherwise this returns an empty list.
 export async function fetchDemoAccounts() {

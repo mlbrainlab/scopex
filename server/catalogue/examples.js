@@ -1,0 +1,153 @@
+// Example catalogue: the six original Scopex report templates rebuilt as
+// panels, keeping their field keys. Loaded on request from the Catalogue page
+// (and automatically in demo mode).
+//
+// The units and adult reference ranges below are EXAMPLES so the flags can be
+// tried out. They are not validated for any lab: each lab must replace them
+// with its own validated values before clinical use.
+
+const ADULT = 18 * 365; // days
+
+const text = (key, label, extra) => ({ key, label: label ?? key, type: 'text', ...extra });
+const choice = (key, label, choices, normalChoices, extra) => ({ key, label: label ?? key, type: 'choice', choices, normalChoices, ...extra });
+const num = (key, label, unit, decimals, ranges, extra) => ({
+    key,
+    label: label ?? key,
+    type: 'numeric',
+    unit,
+    decimals,
+    refRanges: ranges.map(([sex, low, high]) => ({ sex, ageFromDays: ADULT, low, high })),
+    ...extra,
+});
+const req = { required: true };
+
+export const EXAMPLE_PANELS = [
+    {
+        code: 'CBC',
+        name: 'Blood Test',
+        color: 2,
+        containerType: 'EDTA tube (lavender)',
+        analytes: [
+            num('Hemoglobin', 'Hemoglobin', 'g/dL', 1, [['F', 12.0, 15.5], ['M', 13.5, 17.5]], { ...req, loinc: '718-7', criticalLow: 7, criticalHigh: 20 }),
+            num('Red blood cells', 'Red blood cells', '×10¹²/L', 2, [['F', 3.9, 5.0], ['M', 4.3, 5.7]], { ...req, loinc: '789-8' }),
+            num('Hematocrit', 'Hematocrit', '%', 1, [['F', 35, 45], ['M', 40, 50]], { ...req, loinc: '4544-3' }),
+            num('MCV', 'MCV', 'fL', 1, [['any', 80, 100]], { ...req, loinc: '787-2' }),
+            num('MCH', 'MCH', 'pg', 1, [['any', 27, 33]], { ...req, loinc: '785-6' }),
+            num('MCHC', 'MCHC', 'g/dL', 1, [['any', 32, 36]], { ...req, loinc: '786-4' }),
+            num('Platelets', 'Platelets', '×10⁹/L', 0, [['any', 150, 400]], { loinc: '777-3', criticalLow: 20, criticalHigh: 1000 }),
+            num('White blood cells', 'White blood cells', '×10⁹/L', 1, [['any', 4.0, 11.0]], { loinc: '6690-2', criticalLow: 1, criticalHigh: 30 }),
+            num('Neutrophils', 'Neutrophils', '%', 0, [['any', 40, 75]]),
+            num('Neut.Staaf', 'Neut. Staaf', '%', 0, [['any', 0, 5]]),
+            num('Neut. Seg.', 'Neut. Seg.', '%', 0, [['any', 40, 70]]),
+            num('Lymphocytes', 'Lymphocytes', '%', 0, [['any', 20, 45]]),
+            num('Monocytes', 'Monocytes', '%', 0, [['any', 2, 10]]),
+            num('Eosinophils', 'Eosinophils', '%', 0, [['any', 1, 6]]),
+            num('Basophiles', 'Basophils', '%', 0, [['any', 0, 2]]),
+        ],
+    },
+    {
+        code: 'BIOCHEM',
+        name: 'Biochemistry Markers',
+        color: 1,
+        containerType: 'Semen container',
+        analytes: [text('Alpha Glucosidase', null, req), text('Fructose', null, req), text('Zinc')],
+    },
+    {
+        code: 'BMA',
+        name: 'Bone Marrow Examination',
+        color: 3,
+        containerType: 'Bone marrow aspirate (EDTA)',
+        analytes: [
+            text('Site', null, req),
+            text('Cellularity', null, req),
+            text('Erythroblasts', null, req),
+            text('Granulopoiesis', null, req),
+            text('Lymphocytes', null, req),
+            text('Blast'),
+            text('Promyelocyte'),
+            text('Myelocytes'),
+            text('Metamyelocytes'),
+            text('Band'),
+            text('Netrophils', 'Neutrophils'),
+            text('Eosinophils'),
+            text('M / E Ratio', 'M/E ratio'),
+        ],
+    },
+    {
+        code: 'CULT',
+        name: 'Culture Sensitivity',
+        color: 4,
+        containerType: 'Sterile container',
+        analytes: [
+            text('Type of Specimen', 'Type of specimen', req),
+            text('Leucocytes', null, req),
+            text('RBCs', null, req),
+            choice('Gram Stain', 'Gram stain', ['Gram positive', 'Gram negative', 'Gram variable', 'No organisms seen'], [], req),
+            text('Bacterial Shape', 'Bacterial shape', req),
+            text('Bacterial Arrangement', 'Bacterial arrangement'),
+            text('Culture Result (MICRO-ORGANISM)', 'Culture result (micro-organism)'),
+            { ...text('Antibiogrammes'), type: 'longtext' },
+            text('Sensitivity'),
+            text('Intermediate'),
+            text('Resistant'),
+        ],
+    },
+    {
+        code: 'SEMEN',
+        name: 'Semen Examination',
+        color: 5,
+        containerType: 'Semen container',
+        analytes: [
+            text('Abstinence', null, req),
+            text('Collection', null, req),
+            text('Volume', null, req),
+            text('Color', null, req),
+            text('Oder', 'Odor', req),
+            text('PH', 'pH', req),
+            text('Viscosity'),
+            text('Liquefaction Time', 'Liquefaction time'),
+            text('Liquefaction State', 'Liquefaction state'),
+            text('Concentration'),
+            text('Total Sperm Count', 'Total sperm count'),
+            text('Progressive Motility (PR)', 'Progressive motility (PR)'),
+            text('Total Motility (PR + NP)', 'Total motility (PR + NP)'),
+            text('Morphology Normal', 'Morphology normal'),
+            text('Morphology Index', 'Morphology index'),
+            text('Aggregation'),
+            text('Agglutination'),
+            text('WBC'),
+            text('Immature Cell', 'Immature cells'),
+            text('Round Cell', 'Round cells'),
+            text('Class A (fast & prog)'),
+            text('Class B (slow & prog)'),
+            text('Class C (non progressive)'),
+            text('Class D (immotile)'),
+            text('Vitality'),
+            text('Dead'),
+            text('Alive'),
+            text('DNA Fragmentation Index', 'DNA fragmentation index'),
+        ],
+    },
+    {
+        code: 'STOOL',
+        name: 'Stool Examination',
+        color: 6,
+        containerType: 'Stool container',
+        analytes: [
+            text('Color', null, req),
+            choice('Consistency', null, ['Formed', 'Semi-formed', 'Soft', 'Watery'], ['Formed', 'Semi-formed'], req),
+            choice('Blood', null, ['Absent', 'Present'], ['Absent'], req),
+            choice('Mucus', null, ['Absent', 'Present'], ['Absent'], req),
+            text('PH', 'pH', req),
+            text('Red blood cells'),
+            text('Pus Cells', 'Pus cells'),
+            text('Cysts'),
+            text('Crystals'),
+            text('Trophozoites'),
+            text('Ova'),
+            text('Larva'),
+            choice('Blood (Occult)', 'Blood (occult)', ['Negative', 'Positive'], ['Negative']),
+            text('Others'),
+        ],
+    },
+].map((p) => ({ ...p, example: true }));

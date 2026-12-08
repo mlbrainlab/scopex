@@ -11,6 +11,11 @@ import { loadSession } from './middleware/session.js';
 import { errorHandler, notFound } from './middleware/errors.js';
 import { submissionsRouter } from './routes/submissions.js';
 import { attachmentsRouter } from './routes/attachments.js';
+import { settingsRouter } from './routes/settings.js';
+import { panelsRouter } from './routes/panels.js';
+import { patientsRouter } from './routes/patients.js';
+import { ordersRouter } from './routes/orders.js';
+import { specimensRouter } from './routes/specimens.js';
 import { createStorage } from './storage/index.js';
 import { demoRouter } from './demo.js';
 import { logger } from './logger.js';
@@ -67,6 +72,11 @@ export function createApp({ storage = createStorage(), serveStatic = config.serv
     app.use('/api', express.json({ limit: '1mb' }), loadSession);
     app.use('/api/v1/submissions', submissionsRouter());
     app.use('/api/v1/attachments', attachmentsRouter({ storage }));
+    app.use('/api/v1/settings', settingsRouter());
+    app.use('/api/v1/panels', panelsRouter());
+    app.use('/api/v1/patients', patientsRouter());
+    app.use('/api/v1/orders', ordersRouter());
+    app.use('/api/v1/specimens', specimensRouter());
     if (demo) {
         logger.warn('DEMO_MODE is on: demo accounts, admin included, are listed on the sign-in screen');
         app.use('/api/v1/demo', demoRouter());

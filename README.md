@@ -28,6 +28,8 @@ What works today:
 | 6 FHIR R4 | Patient, ServiceRequest, DiagnosticReport and Observation APIs |
 | 7 Release readiness | Backup and restore, monitoring, validation toolkit, v1.0 |
 
+The full roadmap and the design decisions behind it are in [docs/roadmap.md](docs/roadmap.md).
+
 ## Architecture
 
 ```
