@@ -29,6 +29,19 @@ export async function fetchSubmissions() {
     return Array.isArray(data) ? data : [];
 }
 
+// Test accounts listed on the sign-in screen. The API only offers them when
+// DEMO_MODE is on; otherwise this returns an empty list.
+export async function fetchDemoAccounts() {
+    try {
+        const res = await fetch('/api/v1/demo/accounts', { credentials: 'same-origin' });
+        if (!res.ok) return [];
+        const data = await res.json();
+        return Array.isArray(data.accounts) ? data.accounts : [];
+    } catch {
+        return [];
+    }
+}
+
 // Downloads go through the API, which checks the session and audits them.
 export function attachmentUrl(id) {
     return `/api/v1/attachments/${encodeURIComponent(id)}`;

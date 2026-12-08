@@ -25,6 +25,7 @@ In **Project Settings → Environment Variables**, set:
 | `BETTER_AUTH_SECRET` | A long random value (`openssl rand -base64 32`) |
 | `BETTER_AUTH_URL` | The production address, for example `https://scopex.example.org` |
 | `STORAGE_DRIVER` | `vercel-blob` |
+| `DEMO_MODE` | Optional: `true` lists two test accounts on the sign-in screen (see [demo mode](#trying-it-out-demo-mode)) |
 
 Preview deployments use their own URL automatically; you don't need to set `BETTER_AUTH_URL` for them.
 
@@ -43,3 +44,7 @@ MONGO_URI="<atlas connection string>" BETTER_AUTH_SECRET="<same secret>" npm run
 ```
 
 Then sign in at your Vercel URL and add the rest of your staff from the **Users** page.
+
+## Trying it out: demo mode
+
+Set `DEMO_MODE=true` to skip creating an admin. Scopex then creates two test accounts, **Demo Admin** and **Demo Technician**, and lists them on the sign-in screen: one click signs you in. Anyone who can open the site can do the same, as admin too, so use demo mode only with test data, never on an install that holds real patient data. Set it back to `false` (or remove it) to hide the accounts; they stay in the database until an admin deactivates them on the **Users** page.

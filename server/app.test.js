@@ -256,3 +256,35 @@ describe('static serving', () => {
         expect(api.body.error).toBe('Not found');
     });
 });
+
+describe('demo mode', () => {
+    test('is off by default', async () => {
+        const res = await request(app).get('/api/v1/demo/accounts');
+        expect(res.status).toBe(404);
+    });
+
+    test('creates the demo accounts once and they can sign in with their roles', async () => {
+        const { createApp } = await import('./app.js');
+        const demoApp = createApp({ storage: createLocalStorage({ dir: tmp }), serveStatic: false, demo: true });
+
+        const [first, second] = await Promise.all([request(demoApp).get('/api/v1/demo/accounts'), request(demoApp).get('/api/v1/demo/accounts')]);
+        expect(first.status).toBe(200);
+        expect(second.body).toEqual(first.body);
+        expect(first.headers['cache-control']).toBe('no-store');
+        const accounts = first.body.accounts;
+        expect(accounts.map((a) => a.role).sort()).toEqual(['admin', 'technician']);
+
+        await request(demoApp).get('/api/v1/demo/accounts');
+        const { default: mongoose } = await import('mongoose');
+        expect(await mongoose.connection.collection('user').countDocuments({ email: /@demo\.test$/ })).toBe(2);
+
+        for (const account of accounts) {
+            const agent = request.agent(demoApp);
+            const res = await agent.post('/api/auth/sign-in/email').set('Origin', ORIGIN).send({ email: account.email, password: account.password });
+            expect(res.status, account.email).toBe(200);
+            const session = await agent.get('/api/auth/get-session');
+            expect(session.body.user.role).toBe(account.role);
+        }
+        expect(await AuditLog.countDocuments({ action: 'user.create-demo' })).toBe(2);
+    });
+});

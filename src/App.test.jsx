@@ -56,6 +56,36 @@ test('a wrong password shows an error and stays on the login page', async () => 
     expect(auth.signIn).toHaveBeenCalledWith({ email: 'tech@lab.test', password: 'wrong-password' });
 });
 
+test('test accounts on the login page sign in with one click', async () => {
+    const accounts = [
+        { email: 'admin@demo.test', name: 'Demo Admin', role: 'admin', password: 'demo-pass-1234' },
+        { email: 'tech@demo.test', name: 'Demo Technician', role: 'technician', password: 'demo-pass-1234' },
+    ];
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ accounts }) }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+        auth.signIn.mockResolvedValue({ error: null });
+        renderAt('/login');
+        fireEvent.click(await screen.findByRole('button', { name: 'Sign in as Demo Technician' }));
+        await waitFor(() => expect(auth.signIn).toHaveBeenCalledWith({ email: 'tech@demo.test', password: 'demo-pass-1234' }));
+        expect(fetchMock).toHaveBeenCalledWith('/api/v1/demo/accounts', expect.anything());
+        expect(screen.getByText('Admin')).toBeInTheDocument();
+    } finally {
+        vi.unstubAllGlobals();
+    }
+});
+
+test('no test accounts are shown when demo mode is off', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
+    try {
+        renderAt('/login');
+        await act(async () => {});
+        expect(screen.queryByText('Test accounts')).not.toBeInTheDocument();
+    } finally {
+        vi.unstubAllGlobals();
+    }
+});
+
 test('technicians see the worklist but not user management', () => {
     auth.session = user('technician');
     renderAt('/');

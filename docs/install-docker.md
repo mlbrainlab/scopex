@@ -46,6 +46,10 @@ docker compose run --rm app node scripts/create-admin.js
 
 It asks for an email, name and password. Then open `BETTER_AUTH_URL` in a browser and sign in. Add the rest of your staff from the **Users** page; there is no public sign-up.
 
+## Trying it out: demo mode
+
+Put `DEMO_MODE=true` in `.env` to skip creating an admin. Scopex then creates two test accounts, **Demo Admin** and **Demo Technician**, and lists them on the sign-in screen: one click signs you in. Anyone who can open the site can do the same, as admin too, so use demo mode only with test data, never on an install that holds real patient data. Set it back to `false` (or remove it) to hide the accounts; they stay in the database until an admin deactivates them on the **Users** page.
+
 ## HTTPS
 
 Scopex itself serves plain HTTP on its port. Put it behind a reverse proxy that provides HTTPS (for example Caddy, nginx or Traefik) whenever it is reachable from anywhere other than one trusted machine, and set `BETTER_AUTH_URL` to the `https://` address.

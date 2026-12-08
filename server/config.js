@@ -41,5 +41,7 @@ export const config = {
     },
     // Serve the built web app from this process (Docker / single-server installs).
     serveStatic: env.SERVE_STATIC ? env.SERVE_STATIC === 'true' : isProd && !env.VERCEL,
+    // Test accounts on the sign-in screen (see server/demo.js). Off unless set.
+    demo: env.DEMO_MODE === 'true',
     logLevel: env.LOG_LEVEL || (isProd ? 'info' : 'debug'),
 };

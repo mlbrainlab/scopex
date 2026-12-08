@@ -12,10 +12,12 @@ import { errorHandler, notFound } from './middleware/errors.js';
 import { submissionsRouter } from './routes/submissions.js';
 import { attachmentsRouter } from './routes/attachments.js';
 import { createStorage } from './storage/index.js';
+import { demoRouter } from './demo.js';
+import { logger } from './logger.js';
 
 // The one Express app. server.js runs it as a server (Docker, local dev);
 // api/index.js exports it as a Vercel function.
-export function createApp({ storage = createStorage(), serveStatic = config.serveStatic, staticDir = 'build' } = {}) {
+export function createApp({ storage = createStorage(), serveStatic = config.serveStatic, staticDir = 'build', demo = config.demo } = {}) {
     const app = express();
     app.disable('x-powered-by');
     app.set('trust proxy', 1);
@@ -65,6 +67,10 @@ export function createApp({ storage = createStorage(), serveStatic = config.serv
     app.use('/api', express.json({ limit: '1mb' }), loadSession);
     app.use('/api/v1/submissions', submissionsRouter());
     app.use('/api/v1/attachments', attachmentsRouter({ storage }));
+    if (demo) {
+        logger.warn('DEMO_MODE is on: demo accounts, admin included, are listed on the sign-in screen');
+        app.use('/api/v1/demo', demoRouter());
+    }
     app.use('/api', notFound);
 
     if (serveStatic) {

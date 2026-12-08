@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
-import { authClient } from '../lib/auth';
+import { authClient, roleLabel } from '../lib/auth';
+import { fetchDemoAccounts } from '../lib/api';
+import { initials } from '../lib/format';
 
 // Only same-site paths are allowed as a post-login destination.
 function safeNext(value) {
@@ -15,21 +17,34 @@ export default function LoginPage() {
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
+    const [demoAccounts, setDemoAccounts] = useState([]);
     const next = safeNext(params.get('next'));
+
+    useEffect(() => {
+        let live = true;
+        fetchDemoAccounts().then((accounts) => live && setDemoAccounts(accounts));
+        return () => {
+            live = false;
+        };
+    }, []);
 
     if (!isPending && session) return <Navigate to={next} replace />;
 
-    const submit = async (e) => {
-        e.preventDefault();
+    const signIn = async (credentials) => {
         setError('');
         setBusy(true);
-        const { error: err } = await authClient.signIn.email({ email: email.trim(), password });
+        const { error: err } = await authClient.signIn.email(credentials);
         setBusy(false);
         if (err) {
             setError(err.status === 429 ? 'Too many attempts. Wait a minute and try again.' : 'Email or password is incorrect.');
             return;
         }
         navigate(next, { replace: true });
+    };
+
+    const submit = (e) => {
+        e.preventDefault();
+        signIn({ email: email.trim(), password });
     };
 
     return (
@@ -49,9 +64,39 @@ export default function LoginPage() {
                     </div>
                 )}
 
+                {demoAccounts.length > 0 && (
+                    <div className="demo-accounts" role="group" aria-labelledby="demo-accounts-title">
+                        <div id="demo-accounts-title" className="demo-accounts-title">
+                            Test accounts
+                        </div>
+                        {demoAccounts.map((a) => (
+                            <button
+                                key={a.email}
+                                type="button"
+                                className="demo-account"
+                                disabled={busy}
+                                onClick={() => signIn({ email: a.email, password: a.password })}
+                                aria-label={`Sign in as ${a.name}`}
+                            >
+                                <span className="avatar" aria-hidden="true">
+                                    {initials(a.name)}
+                                </span>
+                                <span className="demo-account-text">
+                                    <span className="demo-account-name">{a.name}</span>
+                                    <span className="muted small">{a.email}</span>
+                                </span>
+                                <span className="role-badge">{roleLabel(a.role)}</span>
+                            </button>
+                        ))}
+                        <div className="demo-accounts-divider">
+                            <span>or sign in with email</span>
+                        </div>
+                    </div>
+                )}
+
                 <div className="field">
                     <label htmlFor="login-email">Email</label>
-                    <input id="login-email" className="input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+                    <input id="login-email" className="input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus={demoAccounts.length === 0} />
                 </div>
                 <div className="field">
                     <label htmlFor="login-password">Password</label>
