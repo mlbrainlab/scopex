@@ -1,0 +1,82 @@
+import express from 'express';
+import helmet from 'helmet';
+import path from 'node:path';
+import { existsSync } from 'node:fs';
+import { toNodeHandler } from 'better-auth/node';
+import { config } from './config.js';
+import { connectDb } from './db.js';
+import { getAuth } from './auth.js';
+import { requestLogger } from './logger.js';
+import { loadSession } from './middleware/session.js';
+import { errorHandler, notFound } from './middleware/errors.js';
+import { submissionsRouter } from './routes/submissions.js';
+import { attachmentsRouter } from './routes/attachments.js';
+import { createStorage } from './storage/index.js';
+
+// The one Express app. server.js runs it as a server (Docker, local dev);
+// api/index.js exports it as a Vercel function.
+export function createApp({ storage = createStorage(), serveStatic = config.serveStatic, staticDir = 'build' } = {}) {
+    const app = express();
+    app.disable('x-powered-by');
+    app.set('trust proxy', 1);
+
+    app.use(
+        helmet({
+            contentSecurityPolicy: {
+                directives: {
+                    'default-src': ["'self'"],
+                    'script-src': ["'self'"],
+                    // React sets inline style attributes; Google Fonts serves the Inter stylesheet.
+                    'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+                    'font-src': ["'self'", 'https://fonts.gstatic.com'],
+                    'img-src': ["'self'", 'data:', 'blob:'],
+                    'connect-src': ["'self'"],
+                    'frame-ancestors': ["'none'"],
+                    'form-action': ["'self'"],
+                    'object-src': ["'none'"],
+                    'base-uri': ["'self'"],
+                },
+            },
+        }),
+    );
+    app.use(requestLogger());
+
+    app.get('/api/v1/health', (_req, res) => res.json({ ok: true }));
+
+    // Everything below needs the database.
+    app.use('/api', async (_req, _res, next) => {
+        try {
+            await connectDb();
+            next();
+        } catch (err) {
+            next(err);
+        }
+    });
+
+    // better-auth reads the raw body itself, so it is mounted before express.json().
+    app.all('/api/auth/{*any}', async (req, res, next) => {
+        try {
+            await toNodeHandler(await getAuth())(req, res);
+        } catch (err) {
+            next(err);
+        }
+    });
+
+    app.use('/api', express.json({ limit: '1mb' }), loadSession);
+    app.use('/api/v1/submissions', submissionsRouter());
+    app.use('/api/v1/attachments', attachmentsRouter({ storage }));
+    app.use('/api', notFound);
+
+    if (serveStatic) {
+        const root = path.resolve(staticDir);
+        if (!existsSync(path.join(root, 'index.html'))) {
+            throw new Error(`SERVE_STATIC is on but ${root}/index.html is missing. Run "npm run build" first.`);
+        }
+        app.use(express.static(root, { index: false, maxAge: '1h' }));
+        // Single-page app: any other GET returns index.html.
+        app.get('/{*any}', (_req, res) => res.sendFile(path.join(root, 'index.html')));
+    }
+
+    app.use(errorHandler);
+    return app;
+}

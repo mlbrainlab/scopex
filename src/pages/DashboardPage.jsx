@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bar } from 'react-chartjs-2';
 import { BarElement, CategoryScale, Chart as ChartJS, LinearScale, Tooltip } from 'chart.js';
-import { fetchSubmissions, normalizeSubmission } from '../lib/api';
+import { attachmentUrl, fetchSubmissions, normalizeSubmission } from '../lib/api';
 import { templateNames, labelFor, getTemplate } from '../data/templates';
 import { formatDate, isoDay } from '../lib/format';
 import useChartTheme from '../lib/useChartTheme';
@@ -379,11 +379,15 @@ function ReportDetails({ report, onClose }) {
             ) : (
                 <p className="muted">No results recorded.</p>
             )}
-            {report.filePath && (
-                <p className="muted attachment-note">
-                    Attachment stored on the server as <code>{report.filePath.split('/').pop()}</code>
-                </p>
+            {report.attachmentId && (
+                <a className="btn btn-ghost attachment-link" href={attachmentUrl(report.attachmentId)}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M12 4v12M7 11l5 5 5-5M5 20h14" />
+                    </svg>
+                    Download attachment
+                </a>
             )}
+            {report.legacyFile && <p className="muted attachment-note">This report had an attachment in old storage that is no longer available.</p>}
         </Drawer>
     );
 }

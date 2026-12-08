@@ -1,29 +1,43 @@
 import axios from 'axios';
 
-// Same-origin calls: Vercel serves /api beside the app, and the Vite dev
-// server proxies /api to the Express server (see vite.config.js).
-const http = axios.create({ baseURL: '/api' });
+// Same-origin calls with the session cookie: the API is served beside the
+// app (Docker, Vercel), and the Vite dev server proxies /api to it.
+const http = axios.create({ baseURL: '/api/v1', withCredentials: true });
 
+// A 401 means the session ended: send the user back to the login page.
+http.interceptors.response.use(undefined, (err) => {
+    if (err.response?.status === 401 && !window.location.pathname.startsWith('/login')) {
+        window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname)}`);
+    }
+    return Promise.reject(err);
+});
+
+// Uploads the file and returns its attachment id.
 export async function uploadFile(file) {
     const body = new FormData();
     body.append('file', file);
-    const { data } = await http.post('/upload', body);
-    return data.filePath;
+    const { data } = await http.post('/attachments', body);
+    return data.id;
 }
 
 export async function submitReport(templateName, formData) {
-    await http.post('/form-submit', { templateName, formData });
+    await http.post('/submissions', { templateName, formData });
 }
 
 export async function fetchSubmissions() {
-    const { data } = await http.get('/form-submissions');
+    const { data } = await http.get('/submissions');
     return Array.isArray(data) ? data : [];
+}
+
+// Downloads go through the API, which checks the session and audits them.
+export function attachmentUrl(id) {
+    return `/api/v1/attachments/${encodeURIComponent(id)}`;
 }
 
 // Records were written in two shapes over time: older ones used the form
 // labels ('Name', 'Lab ID'), newer ones the order fields (patientName, labID).
 // Read both, and fall back to the server timestamp when no report date was set.
-const META_KEYS = new Set(['patientName', 'Name', 'labID', 'Lab ID', 'caseID', 'Case ID', 'Date', 'Age', 'filePath']);
+const META_KEYS = new Set(['patientName', 'Name', 'labID', 'Lab ID', 'caseID', 'Case ID', 'Date', 'Age', 'filePath', 'attachmentId']);
 
 // A bare yyyy-mm-dd is a calendar day: read it in local time, not UTC midnight,
 // so it doesn't display as the day before west of Greenwich.
@@ -44,7 +58,9 @@ export function normalizeSubmission(s, index) {
         labID: f.labID || f['Lab ID'] || null,
         caseID: f.caseID || f['Case ID'] || null,
         age: f.Age || null,
-        filePath: f.filePath || null,
+        attachmentId: f.attachmentId || null,
+        // Older records point at storage that no longer exists.
+        legacyFile: !f.attachmentId && Boolean(f.filePath),
         date,
         results: Object.entries(f).filter(([k, v]) => !META_KEYS.has(k) && v !== '' && v != null),
     };

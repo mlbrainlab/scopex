@@ -1012,7 +1012,7 @@ textarea.input {
 }
 
 /* ---------- Responsive ---------- */
-@media (max-width: 960px) {
+@media (max-width: 1100px) {
     .hide-sm {
         display: none;
     }
@@ -1088,5 +1088,229 @@ textarea.input {
     .table-stack tbody tr:has(.empty) {
         grid-template-areas: none;
         grid-template-columns: 1fr;
+    }
+}
+
+.attachment-link {
+    margin-top: 16px;
+    text-decoration: none;
+}
+
+/* ---------- Auth & users ---------- */
+.splash {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    color: var(--text-secondary);
+}
+
+.login-screen {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: linear-gradient(180deg, var(--brand) 0 38%, var(--bg) 38%);
+}
+
+.login-card {
+    width: min(400px, 100%);
+    padding: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    box-shadow: var(--shadow-lg);
+}
+
+.login-card .banner {
+    margin: 0;
+}
+
+.login-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 4px;
+}
+
+.login-brand img {
+    background: #fff;
+    border-radius: 10px;
+    padding: 3px;
+    border: 1px solid var(--border);
+}
+
+.login-brand h1 {
+    font-size: 20px;
+}
+
+.login-brand p {
+    margin: 0;
+}
+
+.login-submit {
+    height: 40px;
+    margin-top: 4px;
+}
+
+.login-help {
+    margin: 0;
+    font-size: 12px;
+    text-align: center;
+}
+
+.user-menu {
+    position: relative;
+    margin-left: auto;
+}
+
+.user-button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px 4px 4px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: #fff;
+    cursor: pointer;
+}
+
+.user-button:hover,
+.user-button[aria-expanded='true'] {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.user-button-name {
+    font-weight: 500;
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.avatar-on-dark {
+    background: rgba(255, 255, 255, 0.16);
+    color: #fff;
+}
+
+.menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 8px);
+    min-width: 240px;
+    background: var(--surface-raised);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-lg);
+    padding: 6px;
+    z-index: 20;
+}
+
+.menu-header {
+    padding: 10px 10px 12px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 6px;
+}
+
+.menu-name {
+    font-weight: 600;
+}
+
+.menu-header .role-badge {
+    margin-top: 8px;
+}
+
+.menu-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    cursor: pointer;
+}
+
+.menu-item:hover {
+    background: var(--surface-sunken);
+}
+
+.role-badge {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 9px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.small {
+    font-size: 12px;
+}
+
+.stack {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.stack .banner {
+    margin: 0;
+}
+
+.role-options {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    gap: 8px;
+}
+
+.role-options legend {
+    font-size: 13px;
+    font-weight: 500;
+    margin-bottom: 6px;
+    padding: 0;
+}
+
+.role-option {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 10px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+}
+
+.role-option span {
+    display: flex;
+    flex-direction: column;
+}
+
+.role-option.selected {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+}
+
+.role-options:disabled .role-option {
+    cursor: default;
+    opacity: 0.7;
+}
+
+.footer-left {
+    margin-right: auto;
+}
+
+.site-footer a {
+    color: inherit;
+}
+
+@media (max-width: 640px) {
+    .user-button-name {
+        display: none;
     }
 }

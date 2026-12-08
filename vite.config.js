@@ -6,19 +6,16 @@ export default defineConfig({
     // Only REACT_APP_* variables reach the browser bundle; MONGO_URI never does.
     envPrefix: 'REACT_APP_',
     build: {
-        // vercel.json's static build expects the output in build/
+        // Served by server.js in Docker; vercel.json's outputDirectory points here too.
         outDir: 'build',
     },
     server: {
         port: 3000,
-        // In development the Express server (npm run server) answers /api.
-        // Drop the Origin header so server.js's CORS allowlist doesn't reject
-        // proxied calls when Vite falls back to a port other than 3000.
+        // In development the API server (npm run server) answers /api. The
+        // browser's Origin header is passed through; the API trusts the Vite
+        // dev ports (see TRUSTED_ORIGINS in server/config.js).
         proxy: {
-            '/api': {
-                target: 'http://localhost:4600',
-                configure: (proxy) => proxy.on('proxyReq', (req) => req.removeHeader('origin')),
-            },
+            '/api': 'http://localhost:4600',
         },
     },
     test: {

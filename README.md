@@ -7,10 +7,12 @@
 
 ## Status
 
-Scopex is being built in phases. What works today:
+What works today:
 
+- Sign-in with roles (technician, verifier, admin) and an admin page for managing users; no public sign-up
+- Audit log of sign-ins, report reads and writes, uploads and downloads
 - Lab orders worklist and result entry for configurable report templates (six demo templates included)
-- File attachments on reports
+- File attachments stored on disk or in a private Vercel Blob store, downloaded only through the API
 - Dashboard with reports by test, reports over time, and a searchable report list
 - Light and dark themes, responsive down to phone width
 
@@ -18,7 +20,7 @@ Scopex is being built in phases. What works today:
 
 | Phase | What it adds |
 |---|---|
-| 1 Foundation | Login and roles, audit log, durable file storage, Docker install |
+| 1 Foundation ✓ | Login and roles, audit log, durable file storage, Docker install |
 | 2 Core LIS | Configurable test catalogue (units, reference ranges, LOINC), patients, orders, specimen barcodes and label printing, review → verify → release workflow, corrections |
 | 3 Imports | CSV/Excel import with column mapping, HL7 file import, PDF attachments |
 | 4 Lab bridge | On-site service connecting analyzers over ASTM (E1381/E1394) and HL7 v2/MLLP, serial or TCP; analyzer simulator; Zebra (ZPL) label printing |
@@ -37,20 +39,26 @@ Lab bridge (on site) ───┘ ◄── analyzers (ASTM / HL7), EMR (HL7 MLL
 
 The web app and API run in Docker (the reference install) or on Vercel. Anything that needs a cable or a local network socket, such as analyzers, EMR interfaces and label printers, goes through a small bridge service on the lab network. The bridge only makes outbound connections and keeps a local queue, so it keeps working through internet outages.
 
+## Install
+
+- **[Docker](docs/install-docker.md)** (recommended): Scopex and MongoDB on one machine, in the lab or in the cloud.
+- **[Vercel](docs/install-vercel.md)**: managed hosting with MongoDB Atlas and Vercel Blob.
+
 ## Development
 
-Requires Node.js 22.22 or newer and a MongoDB instance.
+Requires Node.js 22.22 or newer and a MongoDB instance (for example `docker run -d -p 27017:27017 mongo:8`).
 
 ```bash
 npm install
-cp .env.example .env.local   # then edit MONGO_URI if needed
+cp .env.example .env.local   # set BETTER_AUTH_SECRET; MONGO_URI defaults to localhost
+npm run create-admin         # first account
 npm run server               # API on port 4600
 npm run dev                  # web app on http://localhost:3000, proxies /api to the API
 ```
 
-Other scripts: `npm run build` (outputs to `build/`), `npm test` (Vitest).
+Other scripts: `npm run build` (outputs to `build/`), `npm start` (serves the API and, with `SERVE_STATIC=true`, the built app), `npm test` (Vitest; the API tests start a temporary MongoDB, which downloads a `mongod` binary on first run).
 
-**Tech stack:** React 19, React Router, Chart.js and Vite on the front end; Node.js, Express 5 and Mongoose on the back end.
+**Tech stack:** React 19, React Router, Chart.js and Vite on the front end; Node.js, Express 5, Mongoose and [better-auth](https://www.better-auth.com) on the back end.
 
 ## Contributing
 

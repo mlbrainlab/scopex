@@ -1,0 +1,46 @@
+# Reference install: Scopex + MongoDB on one machine.
+# See docs/install-docker.md. Settings come from a .env file next to this one.
+services:
+  mongo:
+    image: mongo:8
+    # A single-node replica set: later versions of Scopex use transactions.
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      # Initiates the replica set on first start, then reports healthy once it accepts writes.
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - "try { rs.status() } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }) }; quit(db.hello().isWritablePrimary ? 0 : 1)"
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 10s
+    restart: unless-stopped
+    # Not published on the host: only the app can reach the database.
+
+  app:
+    build: .
+    image: scopex:local
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      MONGO_URI: mongodb://mongo:27017/scopex?replicaSet=rs0
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env (see docs/install-docker.md)}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:4600}
+      TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "${SCOPEX_PORT:-4600}:4600"
+    volumes:
+      - uploads:/data/uploads
+    restart: unless-stopped
+
+volumes:
+  mongo-data:
+  uploads:

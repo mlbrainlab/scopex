@@ -1,0 +1,86 @@
+# Installing Scopex with Docker
+
+This is the reference way to run Scopex: the web app, API and MongoDB on one machine. It works on a server inside the lab or on any cloud virtual machine.
+
+## What you need
+
+- A Linux, Windows or macOS machine with [Docker](https://docs.docker.com/get-docker/) and Docker Compose v2
+- About 2 GB of free memory and 10 GB of disk to start with
+- A copy of this repository
+
+## 1. Configure
+
+Create a `.env` file next to `docker-compose.yml`:
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` and set at least:
+
+| Variable | What to put there |
+|---|---|
+| `BETTER_AUTH_SECRET` | A long random value. Generate one with `openssl rand -base64 32`. Keep it secret: anyone with it can forge sessions. |
+| `BETTER_AUTH_URL` | The address people type to open Scopex, for example `https://scopex.mylab.org` or `http://192.168.1.20:4600`. |
+| `SCOPEX_PORT` | The port Scopex is published on (default `4600`). |
+
+Docker Compose sets `MONGO_URI` itself; you don't need to change it.
+
+## 2. Start
+
+```bash
+docker compose up -d --build
+```
+
+The first start downloads the Node.js and MongoDB images and builds Scopex, which takes a few minutes. Check that both services are healthy:
+
+```bash
+docker compose ps
+```
+
+## 3. Create the first admin
+
+```bash
+docker compose run --rm app node scripts/create-admin.js
+```
+
+It asks for an email, name and password. Then open `BETTER_AUTH_URL` in a browser and sign in. Add the rest of your staff from the **Users** page; there is no public sign-up.
+
+## HTTPS
+
+Scopex itself serves plain HTTP on its port. Put it behind a reverse proxy that provides HTTPS (for example Caddy, nginx or Traefik) whenever it is reachable from anywhere other than one trusted machine, and set `BETTER_AUTH_URL` to the `https://` address.
+
+## Where data lives
+
+| Data | Docker volume |
+|---|---|
+| Database | `mongo-data` |
+| Attachments | `uploads` |
+
+MongoDB is not published on the host; only the Scopex container can reach it.
+
+### Backups
+
+Back up both volumes regularly and test restoring them. A simple database dump:
+
+```bash
+docker compose exec -T mongo mongodump --archive --db scopex > scopex-$(date +%F).archive
+```
+
+And the attachments:
+
+```bash
+docker compose run --rm -v "$PWD":/backup app tar czf /backup/uploads-$(date +%F).tgz -C /data uploads
+```
+
+## Updating
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+## Troubleshooting
+
+- **The app restarts in a loop:** run `docker compose logs app`. A missing `BETTER_AUTH_SECRET` stops it with a clear message.
+- **"Invalid origin" when signing in:** the address in the browser doesn't match `BETTER_AUTH_URL`. Fix `BETTER_AUTH_URL`, or add the other address to `TRUSTED_ORIGINS`.

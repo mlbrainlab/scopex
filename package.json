@@ -9,28 +9,33 @@
   },
   "main": "server.js",
   "private": true,
+  "type": "module",
   "dependencies": {
+    "@vercel/blob": "^2.9.0",
     "axios": "^1.22.0",
+    "better-auth": "^1.7.30",
     "chart.js": "^4.6.3",
-    "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "helmet": "^8.3.1",
+    "mongodb": "^7.9.1",
     "mongoose": "^9.13.3",
     "multer": "^2.5.0",
+    "pino": "^10.4.0",
     "react": "^19.3.1",
     "react-chartjs-2": "^6.0.0",
     "react-dom": "^19.3.1",
-    "react-router": "^8.5.3"
+    "react-router": "^8.5.3",
+    "zod": "^4.6.7"
   },
   "scripts": {
     "dev": "vite",
-    "start": "vite",
-    "server": "NODE_ENV=local node server.js",
-    "start:local": "NODE_ENV=local node server.js & vite",
-    "start:production": "NODE_ENV=production node server.js",
+    "server": "node --watch server.js",
+    "start": "node server.js",
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "create-admin": "node scripts/create-admin.js",
     "vercel-build": "vite build"
   },
   "engines": {
@@ -42,7 +47,12 @@
     "@testing-library/react": "^16.3.3",
     "@vitejs/plugin-react": "^6.3.1",
     "jsdom": "^31.0.1",
+    "mongodb-memory-server": "^12.0.0",
+    "supertest": "^7.3.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "zod": "$zod"
   }
 }

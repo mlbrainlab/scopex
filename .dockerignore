@@ -1,0 +1,12 @@
+node_modules
+build
+data
+uploads
+coverage
+.git
+.github
+.claude
+.env
+.env.*
+!.env.example
+*.log

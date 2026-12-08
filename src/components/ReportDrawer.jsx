@@ -4,7 +4,7 @@ import TemplateTag from './TemplateTag';
 import { useToast } from './Toast';
 import { getTemplate } from '../data/templates';
 import { submitReport, uploadFile } from '../lib/api';
-import { isoDay } from '../lib/format';
+import { formatSize, isoDay } from '../lib/format';
 
 // Result-entry form for one lab order, in a slide-over.
 export default function ReportDrawer({ order, onClose, onSubmitted }) {
@@ -47,13 +47,13 @@ export default function ReportDrawer({ order, onClose, onSubmitted }) {
 
         setSubmitting(true);
         try {
-            const filePath = file ? await uploadFile(file) : null;
+            const attachmentId = file ? await uploadFile(file) : null;
             await submitReport(order.labTest, {
                 ...values,
                 patientName: order.patientName,
                 labID: order.labID,
                 caseID: order.caseID,
-                filePath,
+                ...(attachmentId && { attachmentId }),
             });
             notify(`${order.labTest} report saved for ${order.patientName}.`);
             onSubmitted(order);
@@ -138,7 +138,7 @@ export default function ReportDrawer({ order, onClose, onSubmitted }) {
                         </svg>
                         {file ? (
                             <span>
-                                <strong>{file.name}</strong> · {(file.size / 1024).toFixed(0)} KB
+                                <strong>{file.name}</strong> · {formatSize(file.size)}
                             </span>
                         ) : (
                             <span>
