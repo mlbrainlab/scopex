@@ -12,18 +12,7 @@ http.interceptors.response.use(undefined, (err) => {
     return Promise.reject(err);
 });
 
-// Uploads the file and returns its attachment id.
-export async function uploadFile(file) {
-    const body = new FormData();
-    body.append('file', file);
-    const { data } = await http.post('/attachments', body);
-    return data.id;
-}
-
-export async function submitReport(templateName, formData) {
-    await http.post('/submissions', { templateName, formData });
-}
-
+// Reports from before Phase 2 (read-only).
 export async function fetchSubmissions() {
     const { data } = await http.get('/submissions');
     return Array.isArray(data) ? data : [];
@@ -55,6 +44,21 @@ export const receiveSpecimen = (id) => specimenAction(id, 'receive');
 export const rejectSpecimen = (id, reason) => specimenAction(id, 'reject', { reason });
 export const receiveByBarcode = (barcode) => http.post('/specimens/receive', { barcode }).then((r) => r.data);
 export const markLabelsPrinted = (ids) => http.post('/specimens/labels-printed', { ids }).then((r) => r.data);
+
+// ---------- Results ----------
+
+const reportPath = (accession, code, action = '') =>
+    `/reports/${encodeURIComponent(accession)}/${encodeURIComponent(code)}${action ? `/${action}` : ''}`;
+export const fetchReport = (accession, code) => http.get(reportPath(accession, code)).then((r) => r.data);
+export const saveReport = (accession, code, body) => http.put(reportPath(accession, code), body).then((r) => r.data);
+export const submitReport = (accession, code, body) => http.post(reportPath(accession, code, 'submit'), body).then((r) => r.data);
+export const verifyReport = (accession, code, rev) => http.post(reportPath(accession, code, 'verify'), { rev }).then((r) => r.data);
+export const sendBackReport = (accession, code, comment, rev) => http.post(reportPath(accession, code, 'send-back'), { comment, rev }).then((r) => r.data);
+export const correctReport = (accession, code, reason, rev) => http.post(reportPath(accession, code, 'correct'), { reason, rev }).then((r) => r.data);
+export const fetchReviewQueue = () => http.get('/reports', { params: { status: 'awaiting_review' } }).then((r) => r.data);
+export const fetchPatientReport = (accession) => http.get(`/orders/${encodeURIComponent(accession)}/report`).then((r) => r.data);
+export const markReportPrinted = (accession) => http.post(`/orders/${encodeURIComponent(accession)}/report/printed`);
+export const fetchStats = (params) => http.get('/stats', { params }).then((r) => r.data);
 
 // The server's message for a failed request, or a fallback.
 export function errorMessage(err, fallback) {

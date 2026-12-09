@@ -24,7 +24,11 @@ test('every UI text key used in the app exists', () => {
 
 test('keys built at runtime exist for every value', () => {
     const families = {
-        status: ['ordered', 'in_progress', 'completed', 'cancelled', 'awaiting_collection', 'collected', 'received', 'rejected'],
+        status: ['ordered', 'in_progress', 'completed', 'cancelled', 'awaiting_collection', 'collected', 'received', 'rejected', 'not_started', 'draft', 'correcting', 'awaiting_review', 'released'],
+        flag: ['N', 'L', 'H', 'LL', 'HH', 'A'],
+        'results.problem': ['missing', 'invalid', 'unknown'],
+        'dashboard.tab': ['overview', 'legacy'],
+        review: ['notFound', 'loadError'],
         'worklist.filter': ['open', 'ordered', 'in_progress', 'completed', 'cancelled', 'all'],
         sex: ['F', 'M', 'O', 'U'],
         'order.priority': ['routine', 'urgent'],

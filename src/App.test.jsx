@@ -109,10 +109,12 @@ test('test accounts on the login page sign in with one click', async () => {
     try {
         auth.signIn.mockResolvedValue({ error: null });
         renderAt('/login');
-        fireEvent.click(await screen.findByRole('button', { name: 'Sign in as Demo Technician' }));
-        await waitFor(() => expect(auth.signIn).toHaveBeenCalledWith({ email: 'tech@demo.test', password: 'demo-pass-1234' }));
-        expect(fetchMock).toHaveBeenCalledWith('/api/v1/demo/accounts', expect.anything());
+        const button = await screen.findByRole('button', { name: 'Sign in as Demo Technician' });
+        // Checked before signing in: afterwards the page navigates away.
         expect(screen.getByText('Admin')).toBeInTheDocument();
+        expect(fetchMock).toHaveBeenCalledWith('/api/v1/demo/accounts', expect.anything());
+        fireEvent.click(button);
+        await waitFor(() => expect(auth.signIn).toHaveBeenCalledWith({ email: 'tech@demo.test', password: 'demo-pass-1234' }));
     } finally {
         vi.unstubAllGlobals();
     }

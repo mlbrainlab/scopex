@@ -344,7 +344,8 @@ code {
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent);
 }
 
-.input[aria-invalid='true'] {
+.input[aria-invalid='true'],
+.select[aria-invalid='true'] {
     border-color: var(--danger);
     background: var(--danger-soft);
 }
@@ -1923,5 +1924,258 @@ fieldset.field legend,
         border-radius: 0;
         break-after: page;
         page-break-after: always;
+    }
+}
+
+/* ---------- Phase 2b: results, review, patient report ---------- */
+.strong {
+    font-weight: 700;
+}
+.toolbar-end {
+    margin-left: auto;
+}
+
+/* Result flags: a letter, with the word for screen readers. */
+.flag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    padding: 1px 5px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    vertical-align: 1px;
+}
+.flag-abnormal {
+    background: var(--pending-soft);
+    color: var(--pending);
+}
+.flag-critical {
+    background: var(--danger);
+    color: #fff;
+}
+
+.results-table td {
+    vertical-align: top;
+}
+.result-value {
+    white-space: nowrap;
+}
+.result-long {
+    white-space: pre-wrap;
+}
+
+/* Result entry */
+.result-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 18px;
+}
+.result-field-wide {
+    grid-column: 1 / -1;
+}
+.result-input {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.result-input .input,
+.result-input .select {
+    flex: 1;
+    min-width: 0;
+}
+.result-unit {
+    color: var(--text-secondary);
+    font-size: 13px;
+    white-space: nowrap;
+}
+.version-history li + li {
+    margin-top: 10px;
+}
+.legacy-lede {
+    margin: 0 0 16px;
+}
+
+/* Tabs */
+.tabs {
+    display: flex;
+    gap: 4px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 20px;
+}
+.tab {
+    padding: 10px 14px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    background: none;
+    color: var(--text-secondary);
+    font-weight: 600;
+    cursor: pointer;
+}
+.tab:hover {
+    color: var(--text-primary);
+}
+.tab.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+}
+.tab:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+}
+
+/* Patient report: a paper sheet on screen, the page itself in print.
+   Paper size comes from the printer (A4 or Letter). */
+.report-page {
+    min-height: 100vh;
+    background: var(--bg);
+}
+.report-sheet {
+    max-width: 210mm;
+    margin: 24px auto;
+    padding: 18mm 16mm;
+    background: #fff;
+    color: #111;
+    box-shadow: var(--shadow-lg);
+    font-size: 10.5pt;
+    line-height: 1.4;
+}
+.report-lab {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    padding-bottom: 10px;
+    border-bottom: 2px solid #111;
+}
+.report-lab-name {
+    font-size: 15pt;
+    font-weight: 700;
+}
+.report-lab-line {
+    color: #444;
+}
+.report-title {
+    font-size: 12pt;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+.report-meta {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+    padding: 10px 0;
+    border-bottom: 1px solid #bbb;
+}
+.report-meta dl {
+    margin: 0;
+}
+.report-meta dl > div {
+    display: grid;
+    grid-template-columns: 38% 1fr;
+    gap: 8px;
+}
+.report-meta dt {
+    color: #555;
+}
+.report-meta dd {
+    margin: 0;
+}
+.report-strong {
+    font-weight: 700;
+}
+.report-test {
+    padding-top: 14px;
+    break-inside: avoid;
+}
+.report-test h2 {
+    font-size: 11.5pt;
+    margin: 0 0 6px;
+}
+.report-corrected {
+    border: 2px solid #111;
+    padding: 6px 10px;
+    margin-bottom: 8px;
+}
+.report-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+.report-table th {
+    text-align: left;
+    font-weight: 600;
+    color: #444;
+    border-bottom: 1px solid #111;
+    padding: 4px 6px;
+}
+.report-table td {
+    padding: 3px 6px;
+    border-bottom: 1px solid #ddd;
+    vertical-align: top;
+}
+.report-flagged .report-value,
+.report-flag {
+    font-weight: 700;
+}
+.report-long {
+    white-space: pre-wrap;
+}
+.report-comment {
+    white-space: pre-wrap;
+    margin: 6px 0 0;
+}
+.report-sign {
+    margin: 6px 0 0;
+    color: #444;
+    font-size: 9.5pt;
+}
+.report-pending {
+    margin: 0;
+    padding-left: 18px;
+}
+.report-footer {
+    margin-top: 20px;
+    padding-top: 8px;
+    border-top: 1px solid #bbb;
+    color: #555;
+    font-size: 9pt;
+}
+.report-footer p {
+    margin: 2px 0;
+}
+
+@media (max-width: 640px) {
+    .hide-phone {
+        display: none;
+    }
+    .result-grid {
+        grid-template-columns: 1fr;
+    }
+    .report-sheet {
+        margin: 0;
+        padding: 16px;
+    }
+    .report-meta {
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+}
+
+@media print {
+    .report-page {
+        background: none;
+    }
+    .report-page .labels-toolbar {
+        display: none;
+    }
+    .report-sheet {
+        max-width: none;
+        margin: 0;
+        padding: 0;
+        box-shadow: none;
     }
 }

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import Specimen from '../models/Specimen.js';
 import Order from '../models/Order.js';
 import Patient from '../models/Patient.js';
+import Report from '../models/Report.js';
 import { actorOf, requireAuth, requireRole } from '../middleware/session.js';
 import { validate } from '../middleware/errors.js';
 import { auditReq } from '../audit.js';
@@ -129,6 +130,10 @@ export function specimensRouter() {
             const { specimen } = await loadForAction(req.params.id);
             if (!specimen) return res.status(404).json({ error: 'Not found' });
             if (specimen.status === 'rejected') throw new Conflict('rejected', 'This specimen was already rejected');
+            // Released results stay correctable, which needs their specimen.
+            if (await Report.exists({ order: specimen.order, 'panel.code': { $in: specimen.panelCodes }, releasedAt: { $exists: true } })) {
+                throw new Conflict('has_results', 'Results from this specimen were already released');
+            }
             specimen.set({ status: 'rejected', rejectedAt: new Date(), rejectedBy: actorOf(req), rejectReason: req.valid.body.reason });
             await specimen.save();
             await refreshOrderStatus(specimen.order);

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { t } from '../i18n';
-import { cancelOrder, collectSpecimen, errorMessage, fetchOrder, receiveSpecimen, rejectSpecimen } from '../lib/api';
-import { ageText, formatDateTime, formatDay, patientName, printedBarcode, sexLabel } from '../lib/lis';
-import Drawer from '../components/Drawer';
+import { cancelOrder, collectSpecimen, correctReport, errorMessage, fetchOrder, receiveSpecimen, rejectSpecimen } from '../lib/api';
+import { ageText, currentVersion, formatDateTime, formatDay, patientName, printedBarcode, releasedVersion, reportState, sexLabel } from '../lib/lis';
+import { authClient } from '../lib/auth';
 import PanelTag from '../components/PanelTag';
+import ReasonDrawer from '../components/ReasonDrawer';
+import ResultEntryDrawer from '../components/ResultEntryDrawer';
 import StatusBadge from '../components/StatusBadge';
 import { useToast } from '../components/Toast';
 
@@ -14,8 +16,13 @@ export default function OrderPage() {
     const notify = useToast();
     const [detail, setDetail] = useState(null);
     const [error, setError] = useState(null);
-    const [reasonFor, setReasonFor] = useState(null); // { kind: 'cancel' } or { kind: 'reject', specimen }
+    // { kind: 'cancel' }, { kind: 'reject', specimen } or { kind: 'correct', panel, report }
+    const [reasonFor, setReasonFor] = useState(null);
     const [busy, setBusy] = useState(null);
+    const [resultsFor, setResultsFor] = useState(null); // panel code
+    const { data: session } = authClient.useSession();
+    const canVerify = ['verifier', 'admin'].includes(session?.user.role);
+    const closeResults = useCallback(() => setResultsFor(null), []);
 
     const load = useCallback(() => {
         fetchOrder(accession)
@@ -38,8 +45,9 @@ export default function OrderPage() {
     }
     if (!detail) return <p className="muted">{t('common.loading')}</p>;
 
-    const { order, patient, specimens } = detail;
+    const { order, patient, specimens, reports = [] } = detail;
     const cancelled = order.status === 'cancelled';
+    const anyReleased = reports.some((r) => releasedVersion(r));
 
     const act = async (specimen, action) => {
         setBusy(specimen._id);
@@ -60,6 +68,11 @@ export default function OrderPage() {
             if (reasonFor.kind === 'cancel') {
                 setDetail(await cancelOrder(order.accession, reason));
                 notify(t('order.cancelled', { accession: order.accession }));
+            } else if (reasonFor.kind === 'correct') {
+                await correctReport(order.accession, reasonFor.panel.code, reason, reasonFor.report.rev);
+                notify(t('results.correctionStarted', { test: reasonFor.panel.name }));
+                setResultsFor(reasonFor.panel.code);
+                load();
             } else {
                 await rejectSpecimen(reasonFor.specimen._id, reason);
                 notify(t('specimen.rejected', { barcode: printedBarcode(reasonFor.specimen.barcode) }));
@@ -86,10 +99,15 @@ export default function OrderPage() {
                     <p className="page-lede">{t('order.orderedBy', { name: order.createdBy?.name ?? '—', when: formatDateTime(order.createdAt) })}</p>
                 </div>
                 <div className="header-actions">
-                    {!cancelled && order.status !== 'completed' && (
+                    {!cancelled && order.status !== 'completed' && !anyReleased && (
                         <button type="button" className="btn btn-ghost" onClick={() => setReasonFor({ kind: 'cancel' })}>
                             {t('order.cancel')}
                         </button>
+                    )}
+                    {anyReleased && (
+                        <Link to={`/print/report/${order.accession}`} className="btn btn-ghost">
+                            {t('order.printReport')}
+                        </Link>
                     )}
                     {!cancelled && (
                         <Link to={`/print/labels/${order.accession}`} className="btn btn-primary">
@@ -211,7 +229,7 @@ export default function OrderPage() {
                                                     {t('specimen.receive')}
                                                 </button>
                                             )}
-                                            {s.status !== 'rejected' && (
+                                            {s.status !== 'rejected' && !reports.some((r) => r.releasedAt && s.panelCodes.includes(r.panel.code)) && (
                                                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReasonFor({ kind: 'reject', specimen: s })}>
                                                     {t('specimen.reject')}
                                                 </button>
@@ -225,15 +243,114 @@ export default function OrderPage() {
                 </table>
             </section>
 
+            <section className="card table-card" aria-labelledby="sec-results">
+                <div className="card-head">
+                    <h2 id="sec-results" className="card-title">
+                        {t('order.results')}
+                    </h2>
+                </div>
+                <table className="table table-stack table-stack-actions">
+                    <thead>
+                        <tr>
+                            <th>{t('order.tests')}</th>
+                            <th>{t('results.progress')}</th>
+                            <th>{t('order.status')}</th>
+                            <th aria-label={t('common.actions')} />
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {order.panels.map((panel) => {
+                            const report = reports.find((r) => r.panel.code === panel.code);
+                            const state = reportState(report);
+                            const specimen = specimens.find((s) => s.panelCodes.includes(panel.code));
+                            const canEnter = !cancelled && specimen?.status === 'received' && ['not_started', 'draft', 'correcting'].includes(state);
+                            return (
+                                <tr key={panel.code}>
+                                    <td className="cell-primary">
+                                        <PanelTag panel={panel} />
+                                    </td>
+                                    <td className="cell-secondary small">
+                                        <ResultProgress report={report} specimen={specimen} />
+                                    </td>
+                                    <td className="cell-tertiary">
+                                        <StatusBadge status={state} />
+                                    </td>
+                                    <td className="cell-action">
+                                        <div className="row-actions">
+                                            {canEnter && (
+                                                <button type="button" className="btn btn-primary btn-sm" onClick={() => setResultsFor(panel.code)}>
+                                                    {state === 'not_started' ? t('results.enter') : t('results.continue')}
+                                                </button>
+                                            )}
+                                            {state === 'awaiting_review' && canVerify && (
+                                                <Link to={`/review/${order.accession}/${panel.code}`} className="btn btn-primary btn-sm">
+                                                    {t('review.open')}
+                                                </Link>
+                                            )}
+                                            {(state === 'awaiting_review' || state === 'released') && (
+                                                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setResultsFor(panel.code)}>
+                                                    {t('results.view')}
+                                                </button>
+                                            )}
+                                            {state === 'released' && !cancelled && (
+                                                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReasonFor({ kind: 'correct', panel, report })}>
+                                                    {t('results.correct')}
+                                                </button>
+                                            )}
+                                        </div>
+                                    </td>
+                                </tr>
+                            );
+                        })}
+                    </tbody>
+                </table>
+            </section>
+
+            <ResultEntryDrawer accession={order.accession} code={resultsFor} onClose={closeResults} onChanged={load} />
+
             <ReasonDrawer
                 request={reasonFor}
                 onClose={() => setReasonFor(null)}
                 onSubmit={submitReason}
-                title={reasonFor?.kind === 'cancel' ? t('order.cancelTitle', { accession: order.accession }) : t('specimen.rejectTitle')}
-                subtitle={reasonFor?.kind === 'reject' ? `${printedBarcode(reasonFor.specimen.barcode)} · ${reasonFor.specimen.containerType}` : undefined}
-                action={reasonFor?.kind === 'cancel' ? t('order.cancel') : t('specimen.reject')}
+                title={
+                    reasonFor?.kind === 'cancel'
+                        ? t('order.cancelTitle', { accession: order.accession })
+                        : reasonFor?.kind === 'correct'
+                          ? t('results.correctTitle', { test: reasonFor.panel.name })
+                          : t('specimen.rejectTitle')
+                }
+                subtitle={
+                    reasonFor?.kind === 'reject'
+                        ? `${printedBarcode(reasonFor.specimen.barcode)} · ${reasonFor.specimen.containerType}`
+                        : reasonFor?.kind === 'correct'
+                          ? t('results.correctHelp')
+                          : undefined
+                }
+                action={reasonFor?.kind === 'cancel' ? t('order.cancel') : reasonFor?.kind === 'correct' ? t('results.correct') : t('specimen.reject')}
+                tone={reasonFor?.kind === 'correct' ? 'primary' : 'danger'}
             />
         </>
+    );
+}
+
+// Who entered and verified the current results, or what they're waiting for.
+function ResultProgress({ report, specimen }) {
+    const v = currentVersion(report);
+    const released = releasedVersion(report);
+    const lines = [
+        !report && specimen?.status !== 'received' && t(specimen?.status === 'rejected' ? 'results.specimenRejectedShort' : 'results.waitingForSpecimen'),
+        v && v.n > 1 && t('results.version', { n: v.n }),
+        v?.submittedAt && t('results.enteredBy', { name: v.enteredBy?.name ?? '—', when: formatDateTime(v.submittedAt) }),
+        released && t('results.verifiedBy', { name: released.verifiedBy?.name ?? '—', when: formatDateTime(released.verifiedAt) }),
+    ].filter(Boolean);
+    return lines.length ? (
+        <ul className="history">
+            {lines.map((line) => (
+                <li key={line}>{line}</li>
+            ))}
+        </ul>
+    ) : (
+        <span className="muted">—</span>
     );
 }
 
@@ -252,49 +369,5 @@ function SpecimenHistory({ specimen: s }) {
         </ul>
     ) : (
         <span className="muted">—</span>
-    );
-}
-
-// Asks for the reason before cancelling an order or rejecting a specimen.
-function ReasonDrawer({ request, onClose, onSubmit, title, subtitle, action }) {
-    const [reason, setReason] = useState('');
-    const [busy, setBusy] = useState(false);
-    useEffect(() => setReason(''), [request]);
-
-    const submit = async (e) => {
-        e.preventDefault();
-        if (!reason.trim()) return;
-        setBusy(true);
-        await onSubmit(reason.trim());
-        setBusy(false);
-    };
-
-    return (
-        <Drawer
-            open={Boolean(request)}
-            onClose={onClose}
-            title={title}
-            subtitle={subtitle}
-            width={460}
-            footer={
-                <>
-                    <button type="button" className="btn btn-ghost" onClick={onClose}>
-                        {t('common.back')}
-                    </button>
-                    <button type="submit" form="reason-form" className="btn btn-danger" disabled={busy || !reason.trim()}>
-                        {action}
-                    </button>
-                </>
-            }
-        >
-            <form id="reason-form" className="stack" onSubmit={submit}>
-                <div className="field">
-                    <label htmlFor="reason">
-                        {t('common.reason')} <span className="req">*</span>
-                    </label>
-                    <textarea id="reason" className="input" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} data-autofocus />
-                </div>
-            </form>
-        </Drawer>
     );
 }
