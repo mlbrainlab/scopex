@@ -17,7 +17,7 @@ export const REDACT_PATHS = [
     'email',
     '*.email',
     // Patient and result data (Phase 2).
-    ...['patient', 'familyName', 'givenName', 'dob', 'phone', 'mrn', 'clinician', 'notes', 'values', 'value', 'comment', 'reason'].flatMap((k) => [k, `*.${k}`]),
+    ...['patient', 'familyName', 'givenName', 'dob', 'phone', 'mrn', 'clinician', 'notes', 'values', 'value', 'comment', 'reason', 'correctionReason', 'reviewNotes'].flatMap((k) => [k, `*.${k}`]),
 ];
 
 export function createLogger({ level = config.isTest ? 'silent' : config.logLevel, destination } = {}) {

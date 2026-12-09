@@ -55,7 +55,8 @@ describe('access control', () => {
     // [method, path, body] → expected status per role
     const cases = [
         ['get', '/api/v1/submissions', null, { anonymous: 401, technician: 200, verifier: 200, admin: 200 }],
-        ['post', '/api/v1/submissions', report, { anonymous: 401, technician: 201, verifier: 201, admin: 201 }],
+        // Old reports are read-only: nothing can add to them any more.
+        ['post', '/api/v1/submissions', report, { anonymous: 404, technician: 404, verifier: 404, admin: 404 }],
         ['get', '/api/v1/attachments/000000000000000000000000', null, { anonymous: 401, technician: 404, verifier: 404, admin: 404 }],
         ['get', '/api/auth/admin/list-users', null, { anonymous: 401, technician: 403, verifier: 403, admin: 200 }],
         [
@@ -105,32 +106,10 @@ describe('access control', () => {
     });
 });
 
-describe('submissions', () => {
-    test('validates the body', async () => {
-        const bad = await agents.technician.post('/api/v1/submissions').send({ templateName: 7, formData: 'x' });
-        expect(bad.status).toBe(400);
-        expect(bad.body.issues.length).toBeGreaterThan(0);
-    });
-
-    test('drops client-supplied legacy file paths and records the author', async () => {
-        const res = await agents.technician
-            .post('/api/v1/submissions')
-            .send({ templateName: 'Stool Examination', formData: { ...report.formData, filePath: '/etc/passwd' } });
-        expect(res.status).toBe(201);
-        const saved = await FormSubmission.findById(res.body.id).lean();
-        expect(saved.formData.filePath).toBeUndefined();
-        expect(saved.createdBy).toBeTruthy();
-    });
-
-    test('rejects an unknown attachment id', async () => {
-        const res = await agents.technician
-            .post('/api/v1/submissions')
-            .send({ templateName: 'Blood Test', formData: { ...report.formData, attachmentId: '000000000000000000000000' } });
-        expect(res.status).toBe(400);
-    });
-
-    test('filters by template and date', async () => {
-        await agents.technician.post('/api/v1/submissions').send({ templateName: 'Semen Examination', formData: { Date: '2025-03-01' } });
+describe('legacy submissions', () => {
+    test('are listed read-only and filter by template and date', async () => {
+        await FormSubmission.create({ templateName: 'Semen Examination', formData: { Date: '2025-03-01' } });
+        await FormSubmission.create({ templateName: 'Blood Test', formData: { Date: '2025-03-01' } });
         const res = await agents.verifier.get('/api/v1/submissions?templateName=Semen%20Examination&dateFrom=2025-01-01&dateTo=2025-12-31');
         expect(res.status).toBe(200);
         expect(res.body.length).toBe(1);
@@ -144,10 +123,7 @@ describe('attachments', () => {
         const up = await agents.technician.post('/api/v1/attachments').attach('file', bytes, { filename: 'slide 1 ü.png', contentType: 'image/png' });
         expect(up.status).toBe(201);
 
-        const sub = await agents.technician
-            .post('/api/v1/submissions')
-            .send({ templateName: 'Blood Test', formData: { ...report.formData, attachmentId: up.body.id } });
-        expect(sub.status).toBe(201);
+        await FormSubmission.create({ templateName: 'Blood Test', formData: { ...report.formData, attachmentId: up.body.id } });
 
         const down = await agents.verifier.get(`/api/v1/attachments/${up.body.id}`).buffer(true).parse((res, cb) => {
             const chunks = [];
@@ -169,15 +145,13 @@ describe('audit log', () => {
     });
 
     test('records reads, writes, uploads and downloads with the actor', async () => {
-        const created = await agents.technician.post('/api/v1/submissions').send(report);
+        await FormSubmission.create(report);
         await agents.verifier.get('/api/v1/submissions');
         const up = await agents.technician.post('/api/v1/attachments').attach('file', Buffer.from('a'), 'a.txt');
         await agents.admin.get(`/api/v1/attachments/${up.body.id}`);
 
         const rows = await AuditLog.find({ at: { $gte: before } }).lean();
         const byAction = Object.fromEntries(rows.map((r) => [r.action, r]));
-        expect(byAction['submission.create'].entityId).toBe(created.body.id);
-        expect(byAction['submission.create'].actor.role).toBe('technician');
         expect(byAction['submission.list'].actor.role).toBe('verifier');
         expect(byAction['attachment.upload']).toBeTruthy();
         expect(byAction['attachment.download'].actor.role).toBe('admin');
@@ -224,6 +198,7 @@ describe('logging', () => {
         const log = createLogger({ level: 'info', destination: sink });
         log.info({ formData: { Hemoglobin: '13.1' }, patientName: 'Test Patient', user: { email: 'tech@lab.test' } }, 'x');
         log.info({ patient: { familyName: 'Zedperson', dob: '1971-02-03' }, mrn: 'MRN-555', report: { values: [{ key: 'Hb', value: '9.9' }], comment: 'Sample note' } }, 'y');
+        log.info({ version: { correctionReason: 'Mixed-up tubes', reviewNotes: [{ comment: 'Recheck please' }] } }, 'z');
 
         const express = (await import('express')).default;
         const mini = express();
@@ -235,7 +210,7 @@ describe('logging', () => {
         expect(out).not.toContain('Test Patient');
         expect(out).not.toContain('13.1');
         expect(out).not.toContain('tech@lab.test');
-        for (const secret of ['Zedperson', '1971-02-03', 'MRN-555', '9.9', 'Sample note']) expect(out).not.toContain(secret);
+        for (const secret of ['Zedperson', '1971-02-03', 'MRN-555', '9.9', 'Sample note', 'Mixed-up tubes', 'Recheck please']) expect(out).not.toContain(secret);
         expect(out).toContain('"path":"/r"');
     });
 });

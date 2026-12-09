@@ -5,6 +5,7 @@ import Order, { ORDER_STATUSES } from '../models/Order.js';
 import Patient from '../models/Patient.js';
 import Panel from '../models/Panel.js';
 import Specimen from '../models/Specimen.js';
+import Report, { releasedVersion } from '../models/Report.js';
 import { getSettings } from '../models/Settings.js';
 import { actorOf, requireAuth, requireRole } from '../middleware/session.js';
 import { validate } from '../middleware/errors.js';
@@ -46,27 +47,68 @@ const patientSummary = { mrn: 1, familyName: 1, givenName: 1, dob: 1, sex: 1 };
 let collectionsReady;
 const ensureCollections = () => (collectionsReady ??= Promise.all([Patient.init(), Order.init(), Specimen.init()]));
 
-// Ordered → in progress once any specimen has arrived. (Completion comes with results.)
+// The order's status follows its specimens and results:
+// - completed once every test has released results, except tests whose
+//   specimen was rejected (at least one test must be released);
+// - in progress once any specimen has arrived;
+// - ordered before that.
+// A correction reopens a completed order until it is released again.
+// Cancelled orders stay cancelled.
 export async function refreshOrderStatus(orderId) {
-    const order = await Order.findById(orderId);
-    if (!order || order.status === 'cancelled' || order.status === 'completed') return order;
-    const received = await Specimen.exists({ order: orderId, status: 'received' });
-    const status = received ? 'in_progress' : 'ordered';
-    if (order.status !== status) {
-        order.status = status;
-        await order.save();
-    }
-    return order;
+    const order = await Order.findById(orderId, { status: 1, panels: 1 }).lean();
+    if (!order || order.status === 'cancelled') return;
+    const [specimens, reports] = await Promise.all([
+        Specimen.find({ order: orderId }, { status: 1, panelCodes: 1 }).lean(),
+        Report.find({ order: orderId }, { 'panel.code': 1, status: 1 }).lean(),
+    ]);
+    const rejected = new Set(specimens.filter((s) => s.status === 'rejected').flatMap((s) => s.panelCodes));
+    const released = new Set(reports.filter((r) => r.status === 'released').map((r) => r.panel.code));
+    const open = order.panels.filter((p) => !rejected.has(p.code) && !released.has(p.code));
+    let status = 'ordered';
+    if (released.size && !open.length) status = 'completed';
+    else if (specimens.some((s) => s.status === 'received')) status = 'in_progress';
+    if (status !== order.status) await Order.updateOne({ _id: orderId, status: { $ne: 'cancelled' } }, { $set: { status } });
 }
 
 export async function orderDetail(accession) {
     const order = await Order.findOne({ accession }).lean();
     if (!order) return null;
-    const [patient, specimens] = await Promise.all([
+    const [patient, specimens, reports] = await Promise.all([
         Patient.findById(order.patient).lean(),
         Specimen.find({ order: order._id }).sort({ index: 1 }).lean(),
+        Report.find({ order: order._id }).lean(),
     ]);
-    return { order, patient: publicPatient(patient), specimens };
+    return { order, patient: publicPatient(patient), specimens, reports };
+}
+
+// What the printed patient report shows: released versions only. While a
+// correction is under way, the last released version is what prints.
+function printableReport(detail, settings) {
+    const { order, patient, specimens, reports } = detail;
+    const tests = order.panels.map((panel) => {
+        const report = reports.find((r) => r.panel.code === panel.code);
+        const version = releasedVersion(report);
+        const specimen = specimens.find((s) => s.panelCodes.includes(panel.code));
+        const firstRelease = report?.versions.find((v) => v.verifiedAt);
+        return {
+            panel,
+            specimen: specimen && { barcode: specimen.barcode, containerType: specimen.containerType, status: specimen.status, collectedAt: specimen.collectedAt, receivedAt: specimen.receivedAt, rejectReason: specimen.rejectReason },
+            released: Boolean(version),
+            version: version && {
+                n: version.n,
+                values: version.values,
+                comment: version.comment,
+                enteredBy: version.enteredBy,
+                verifiedBy: version.verifiedBy,
+                verifiedAt: version.verifiedAt,
+                correctionReason: version.correctionReason,
+            },
+            corrected: Boolean(version && version.n > 1),
+            originalReleasedAt: version && version.n > 1 ? firstRelease?.verifiedAt : undefined,
+        };
+    });
+    const lab = { labName: settings.labName, address: settings.address, phone: settings.phone, reportFooter: settings.reportFooter };
+    return { lab, order, patient, tests };
 }
 
 export function ordersRouter() {
@@ -190,11 +232,36 @@ export function ordersRouter() {
         res.json(detail);
     });
 
+    // The printable patient report. Opening it is a read of patient results,
+    // and printing it is recorded separately.
+    router.get('/:accession/report', requireAuth, async (req, res) => {
+        const detail = await orderDetail(req.params.accession);
+        if (!detail) return res.status(404).json({ error: 'Not found' });
+        const report = printableReport(detail, await getSettings());
+        await auditReq(req, {
+            action: 'report.open',
+            entity: 'order',
+            entityId: detail.order.accession,
+            details: { released: report.tests.filter((t) => t.released).map((t) => t.panel.code) },
+        });
+        res.json(report);
+    });
+
+    router.post('/:accession/report/printed', requireAuth, async (req, res) => {
+        const order = await Order.findOne({ accession: req.params.accession }, { accession: 1 }).lean();
+        if (!order) return res.status(404).json({ error: 'Not found' });
+        await auditReq(req, { action: 'report.print', entity: 'order', entityId: order.accession });
+        res.status(204).end();
+    });
+
     router.post('/:accession/cancel', requireRole(...ROLES), validate(cancelSchema), async (req, res) => {
         const order = await Order.findOne({ accession: req.params.accession });
         if (!order) return res.status(404).json({ error: 'Not found' });
         if (order.status === 'cancelled' || order.status === 'completed') {
             return res.status(409).json({ error: `The order is already ${order.status}`, code: order.status });
+        }
+        if (await Report.exists({ order: order._id, releasedAt: { $exists: true } })) {
+            return res.status(409).json({ error: 'Results on this order were already released', code: 'has_results' });
         }
         order.set({ status: 'cancelled', cancelReason: req.valid.body.reason, cancelledAt: new Date(), cancelledBy: actorOf(req) });
         await order.save();

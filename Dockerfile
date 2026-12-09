@@ -8,6 +8,7 @@ RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY index.html vite.config.js ./
 COPY public ./public
 COPY src ./src
+COPY shared ./shared
 RUN npm run build
 
 # 2. Production dependencies only.
@@ -27,6 +28,7 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json server.js ./
 COPY server ./server
+COPY shared ./shared
 COPY scripts ./scripts
 COPY --from=build /app/build ./build
 RUN mkdir -p /data/uploads && chown -R node:node /data

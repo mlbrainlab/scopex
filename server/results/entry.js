@@ -1,0 +1,42 @@
+import { flagFor, parseNumber, pickRange } from '../../shared/flags.js';
+
+// Turns typed results into stored values for one panel: each value carries
+// its unit, reference range, critical limits and flag as they are now.
+// Blank results are left out. Returns the problems too, so the caller decides
+// what a draft may keep and what blocks a submission.
+export function buildValues(panel, raw, patient) {
+    const active = panel.analytes.filter((a) => a.active !== false);
+    const known = new Set(active.map((a) => a.key));
+    const unknown = Object.keys(raw).filter((k) => !known.has(k));
+    const values = [];
+    const missing = [];
+    const invalid = [];
+
+    for (const a of active) {
+        const value = raw[a.key] == null ? '' : String(raw[a.key]).trim();
+        if (!value) {
+            if (a.required) missing.push(a.key);
+            continue;
+        }
+        const range = a.type === 'numeric' ? pickRange(a.refRanges, patient) : null;
+        let num;
+        if (a.type === 'numeric') {
+            num = parseNumber(value);
+            if (num == null) invalid.push(a.key);
+        }
+        if (a.type === 'choice' && a.choices?.length && !a.choices.includes(value)) invalid.push(a.key);
+        values.push({
+            key: a.key,
+            label: a.label,
+            type: a.type,
+            value,
+            num: num ?? undefined,
+            unit: a.unit || undefined,
+            refRange: range ? { low: range.low, high: range.high, text: range.text } : undefined,
+            criticalLow: a.criticalLow ?? undefined,
+            criticalHigh: a.criticalHigh ?? undefined,
+            flag: flagFor(a, value, range) ?? undefined,
+        });
+    }
+    return { values, unknown, missing, invalid };
+}
