@@ -66,15 +66,12 @@ export default function AuditPage() {
                     )}
 
                     <section className="card card-pad stack">
-                        <h2 className="section-title">{t('audit.latest')}</h2>
+                        <h2 className="audit-latest-title">{t('audit.latest')}</h2>
                         {r.latest ? (
                             <>
-                                <dl className="meta-grid">
-                                    <dt>#</dt>
-                                    <dd className="mono">{r.latest.seq}</dd>
-                                    <dt>{t('audit.recorded')}</dt>
-                                    <dd>{formatFullDateTime(r.latest.at)}</dd>
-                                </dl>
+                                <p>
+                                    <strong>{t('audit.recordNo', { seq: r.latest.seq })}</strong> · {formatFullDateTime(r.latest.at)}
+                                </p>
                                 <code className="audit-hash">{r.latest.hash}</code>
                                 <div className="twofa-actions">
                                     <button type="button" className="btn btn-ghost btn-sm" onClick={copy}>

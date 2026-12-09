@@ -2309,3 +2309,16 @@ fieldset.field legend,
     color: var(--text-primary);
     border: 1px solid color-mix(in srgb, var(--good) 40%, transparent);
 }
+
+.audit-latest-title {
+    margin: 0;
+    font-size: 15px;
+}
+
+.card-pad.stack p {
+    margin: 0;
+}
+
+.login-card .stack p {
+    margin: 0;
+}

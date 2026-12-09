@@ -484,7 +484,7 @@ export default {
     'audit.bad': { one: '{count} problem found.', other: '{count} problems found.' },
     'audit.badDetail': 'Someone or something changed stored records. Keep this result, and compare with a copy of the latest record made earlier.',
     'audit.latest': 'Latest record',
-    'audit.recorded': 'Recorded',
+    'audit.recordNo': 'Record {seq}',
     'audit.latestHint': 'Note this number and fingerprint somewhere outside Scopex (for example a dated logbook). If the database is ever rewritten, running npm run audit:verify -- --expect {seq}:{hash} on the server shows whether this record is still there, unchanged.',
     'audit.copy': 'Copy',
     'audit.copied': 'Copied.',
