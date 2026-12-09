@@ -1,13 +1,38 @@
 import { betterAuth } from 'better-auth';
 import { mongodbAdapter } from 'better-auth/adapters/mongodb';
 import { createAuthMiddleware, getSessionFromCtx, APIError } from 'better-auth/api';
-import { admin } from 'better-auth/plugins';
+import { admin, twoFactor } from 'better-auth/plugins';
 import { config } from './config.js';
 import { connectDb } from './db.js';
 import { audit } from './audit.js';
 import { accessControl, roleDefinitions } from './roles.js';
+import { twoFactorRequired } from './twoFactor.js';
 
 const HOUR = 60 * 60;
+
+// Where a second-factor code is checked, for sign-in or while setting it up.
+const CODE_PATHS = new Set(['/two-factor/verify-totp', '/two-factor/verify-backup-code']);
+// The signed-in user behind a code request (setting up), or null (signing
+// in). Set in the before hook, read in the after hook.
+const codeRequestUser = new WeakMap();
+
+// The address a request came from, as better-auth records it for sessions.
+function ipOf(ctx) {
+    return ctx.request?.headers.get('x-forwarded-for')?.split(',')[0].trim() || undefined;
+}
+
+// Turns two-factor sign-in off for one user and ends their sessions, so their
+// next sign-in asks them to set it up again. Used by admins and the command line.
+export async function resetTwoFactor(userId) {
+    const auth = await getAuth();
+    const ctx = await auth.$context;
+    const user = await ctx.internalAdapter.findUserById(userId);
+    if (!user) return null;
+    await ctx.internalAdapter.updateUser(userId, { twoFactorEnabled: false });
+    await ctx.adapter.deleteMany({ model: 'twoFactor', where: [{ field: 'userId', value: userId }] });
+    await ctx.internalAdapter.deleteUserSessions(userId);
+    return user;
+}
 
 function createAuth(db) {
     return betterAuth({
@@ -40,34 +65,69 @@ function createAuth(db) {
                 defaultRole: 'technician',
                 adminRoles: ['admin'],
             }),
+            // Authenticator-app codes (TOTP) plus one-time backup codes.
+            // Required for verifiers and admins (see middleware/session.js).
+            twoFactor({ issuer: 'Scopex' }),
         ],
-        databaseHooks: {
-            session: {
-                create: {
-                    after: async (session, ctx) => {
-                        const user = await ctx?.context.internalAdapter.findUserById(session.userId).catch(() => null);
-                        await audit({
-                            actor: { id: session.userId, email: user?.email, role: user?.role },
-                            action: 'auth.sign_in',
-                            entity: 'session',
-                            ip: session.ipAddress,
-                        });
-                    },
-                },
-            },
-        },
         hooks: {
-            // Sign-out ends the session, so record who it was before it goes.
             before: createAuthMiddleware(async (ctx) => {
+                // Sign-out ends the session, so record who it was before it goes.
                 if (ctx.path === '/sign-out') {
                     const session = await getSessionFromCtx(ctx).catch(() => null);
                     if (session) await audit({ actor: session.user, action: 'auth.sign_out', entity: 'session' });
                 }
+                // Managing users is closed until the admin has set up two-factor
+                // sign-in, like the rest of the API (middleware/session.js).
+                if (ctx.path.startsWith('/admin/')) {
+                    const session = await getSessionFromCtx(ctx).catch(() => null);
+                    if (session && twoFactorRequired(session.user, { demo: config.demo })) {
+                        throw new APIError('FORBIDDEN', { message: 'Set up two-factor sign-in to continue', code: '2FA_SETUP_REQUIRED' });
+                    }
+                }
+                if (CODE_PATHS.has(ctx.path)) {
+                    // Lab computers are shared: a device is never trusted to skip the code.
+                    if (ctx.body?.trustDevice) {
+                        throw new APIError('BAD_REQUEST', { message: 'Scopex asks for a code at every sign-in; devices can’t be remembered.', code: 'TRUST_DEVICE_DISABLED' });
+                    }
+                    if (ctx.request) codeRequestUser.set(ctx.request, (await getSessionFromCtx(ctx).catch(() => null))?.user ?? null);
+                }
             }),
             after: createAuthMiddleware(async (ctx) => {
-                const failed = ctx.context.returned instanceof APIError;
-                if (ctx.path === '/sign-in/email' && failed) {
-                    await audit({ actor: { email: String(ctx.body?.email ?? '').toLowerCase() }, action: 'auth.sign_in_failed', entity: 'session' });
+                const returned = ctx.context.returned;
+                const failed = returned instanceof APIError;
+                const ip = ipOf(ctx);
+                if (ctx.path === '/sign-in/email') {
+                    if (failed) {
+                        await audit({ actor: { email: String(ctx.body?.email ?? '').toLowerCase() }, action: 'auth.sign_in_failed', entity: 'session', ip });
+                    } else if (returned?.user) {
+                        // This hook runs before the two-factor plugin's: with it on,
+                        // the password was right but a code is still needed.
+                        const u = returned.user;
+                        await audit({
+                            actor: { id: u.id, email: u.email, role: u.role },
+                            action: u.twoFactorEnabled ? 'auth.sign_in_code_required' : 'auth.sign_in',
+                            entity: 'session',
+                            ip,
+                        });
+                    }
+                }
+                if (CODE_PATHS.has(ctx.path)) {
+                    const method = ctx.path.endsWith('backup-code') ? 'backup_code' : 'totp';
+                    const setupBy = ctx.request ? codeRequestUser.get(ctx.request) : null;
+                    const setup = Boolean(setupBy);
+                    const u = returned?.user;
+                    if (failed) {
+                        // During sign-in nobody is signed in yet, so only the address is known.
+                        await audit({ actor: setupBy ?? undefined, action: setup ? 'auth.2fa_setup_failed' : 'auth.sign_in_failed', entity: 'session', ip, details: { step: 'code', method } });
+                    } else if (u) {
+                        await audit({ actor: { id: u.id, email: u.email, role: u.role }, action: setup ? 'auth.2fa_enabled' : 'auth.sign_in', entity: 'session', ip, details: { method } });
+                    }
+                }
+                if (!failed && ctx.path === '/two-factor/disable') {
+                    await audit({ actor: ctx.context.session?.user, action: 'auth.2fa_disabled', entity: 'user', entityId: ctx.context.session?.user?.id, ip });
+                }
+                if (!failed && ctx.path === '/two-factor/generate-backup-codes') {
+                    await audit({ actor: ctx.context.session?.user, action: 'auth.2fa_backup_codes_renewed', entity: 'user', entityId: ctx.context.session?.user?.id, ip });
                 }
                 if (ctx.path.startsWith('/admin/') && ctx.request?.method === 'POST') {
                     const actor = ctx.context.session?.user;

@@ -114,3 +114,10 @@ export function normalizeSubmission(s, index) {
         results: Object.entries(f).filter(([k, v]) => !META_KEYS.has(k) && v !== '' && v != null),
     };
 }
+
+// ---------- Account security and the audit log ----------
+
+// { twoFactorEnabled, twoFactorRequired } for the signed-in user.
+export const fetchMe = () => http.get('/me').then((r) => r.data);
+export const resetTwoFactor = (userId) => http.post(`/users/${encodeURIComponent(userId)}/reset-2fa`).then(() => undefined);
+export const verifyAuditLog = () => http.post('/audit/verify').then((r) => r.data);

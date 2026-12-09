@@ -30,10 +30,10 @@ export default function Layout() {
         <div className="shell">
             <header className="topbar">
                 <div className="topbar-inner">
-                    <NavLink to="/" className="brand" aria-label="Scopex home">
+                    <NavLink to="/" className="brand" aria-label={t('nav.home')}>
                         <img src="/logo-mark.svg" alt="" width="32" height="32" />
                         <span className="brand-name">Scopex</span>
-                        <span className="brand-sub">Lab reporting</span>
+                        <span className="brand-sub">{t('nav.brandSub')}</span>
                     </NavLink>
                     <nav className="nav" aria-label={t('nav.main')}>
                         <NavLink to="/" end className={({ isActive }) => (isActive || /^\/orders\//.test(location.pathname) ? 'nav-link active' : 'nav-link')}>
@@ -62,9 +62,9 @@ export default function Layout() {
                 <Outlet />
             </main>
             <footer className="site-footer">
-                Scopex · open-source lab information system ·{' '}
+                {t('nav.footer')}{' '}
                 <a href="https://github.com/mlbrainlab/scopex" target="_blank" rel="noreferrer">
-                    source
+                    {t('nav.source')}
                 </a>
             </footer>
         </div>
@@ -75,6 +75,7 @@ const ADMIN_LINKS = [
     ['/admin/users', 'nav.users'],
     ['/admin/catalogue', 'nav.catalogue'],
     ['/admin/settings', 'nav.settings'],
+    ['/admin/audit', 'nav.audit'],
 ];
 
 function AdminMenu({ active }) {
@@ -139,7 +140,7 @@ function UserMenu({ user }) {
                         </div>
                     )}
                     <button type="button" role="menuitem" className="menu-item" onClick={signOut}>
-                        Sign out
+                        {t('nav.signOut')}
                     </button>
                 </div>
             )}

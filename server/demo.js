@@ -9,12 +9,9 @@ import { loadExamplePanels } from './routes/panels.js';
 // listed on the sign-in screen, password included, so anyone
 // who can open the site can sign in as them, admin included. Never turn demo
 // mode on for an install that holds real patient data.
-export const DEMO_PASSWORD = 'scopex-demo-password';
-export const DEMO_ACCOUNTS = [
-    { email: 'admin@demo.test', name: 'Demo Admin', role: 'admin' },
-    { email: 'tech@demo.test', name: 'Demo Technician', role: 'technician' },
-    { email: 'verifier@demo.test', name: 'Demo Verifier', role: 'verifier' },
-];
+import { DEMO_ACCOUNTS, DEMO_PASSWORD } from './demoAccounts.js';
+
+export { DEMO_ACCOUNTS, DEMO_PASSWORD };
 
 let ready;
 

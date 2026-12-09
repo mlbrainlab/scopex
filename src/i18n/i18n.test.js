@@ -37,6 +37,8 @@ test('keys built at runtime exist for every value', () => {
         'settings.label': ['showDob', 'showPanels', 'showCollected'],
         specimen: ['collected', 'received'],
         order: ['notFound', 'loadError'],
+        role: ['technician', 'verifier', 'admin', 'technician.description', 'verifier.description', 'admin.description'],
+        'audit.problem': ['edited', 'link', 'missing', 'repeated', 'start', 'earlier', 'unchained', 'expected_changed', 'expected_missing'],
     };
     for (const [prefix, values] of Object.entries(families)) for (const v of values) expect(en, `${prefix}.${v}`).toHaveProperty([`${prefix}.${v}`]);
 });

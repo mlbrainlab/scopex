@@ -46,6 +46,14 @@ MONGO_URI="<atlas connection string>" BETTER_AUTH_SECRET="<same secret>" npm run
 
 Then sign in at your Vercel URL and add the rest of your staff from the **Users** page.
 
+Verifiers and admins set up two-factor sign-in (an authenticator app plus backup codes) the first time they sign in. If the only admin loses their phone and backup codes, reset it from your computer:
+
+```bash
+MONGO_URI="<atlas connection string>" BETTER_AUTH_SECRET="<same secret>" npm run reset-2fa -- admin@lab.example
+```
+
+**Admin → Audit log → Check integrity** checks that no stored audit record was changed; `npm run audit:verify` with the same two variables does it from your computer. See [audit-log.md](audit-log.md).
+
 ## Trying it out: demo mode
 
-Set `DEMO_MODE=true` to skip creating an admin. Scopex then creates three test accounts, **Demo Admin**, **Demo Technician** and **Demo Verifier** (so you can try two-person verification), loads the example test catalogue, and lists the accounts on the sign-in screen: one click signs you in. Anyone who can open the site can do the same, as admin too, so use demo mode only with test data, never on an install that holds real patient data. Set it back to `false` (or remove it) to hide the accounts; they stay in the database until an admin deactivates them on the **Users** page.
+Set `DEMO_MODE=true` to skip creating an admin. Scopex then creates three test accounts, **Demo Admin**, **Demo Technician** and **Demo Verifier** (so you can try two-person verification), loads the example test catalogue, and lists the accounts on the sign-in screen: one click signs you in, without two-factor sign-in while demo mode is on. Anyone who can open the site can do the same, as admin too, so use demo mode only with test data, never on an install that holds real patient data. Set it back to `false` (or remove it) to hide the accounts; they stay in the database until an admin deactivates them on the **Users** page.

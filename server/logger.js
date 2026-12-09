@@ -16,6 +16,8 @@ export const REDACT_PATHS = [
     '*.password',
     'email',
     '*.email',
+    // Two-factor secrets and codes.
+    ...['secret', 'backupCodes', 'totpURI'].flatMap((k) => [k, `*.${k}`]),
     // Patient and result data (Phase 2).
     ...['patient', 'familyName', 'givenName', 'dob', 'phone', 'mrn', 'clinician', 'notes', 'values', 'value', 'comment', 'reason', 'correctionReason', 'reviewNotes'].flatMap((k) => [k, `*.${k}`]),
 ];

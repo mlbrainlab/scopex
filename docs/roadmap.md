@@ -40,7 +40,7 @@ Lab bridge (Node service) ──────────────┘   push: 
   - Email and password, admin-created users only.
   - Roles technician, verifier and admin.
   - Built-in rate limiting.
-  - TOTP two-factor sign-in for verifiers and admins (Phase 2c).
+  - TOTP two-factor sign-in for verifiers and admins, with backup codes; devices are never remembered.
 - **One Express app** serves Docker, local development and Vercel.
 - **Storage adapter** chosen by environment variable: local disk (default), private Vercel Blob, S3-compatible later.
 - **Our own HL7 v2, MLLP and ASTM codecs.** They are small, give exact control over framing and ACK timing, and are tested with fixtures.
@@ -64,7 +64,7 @@ Lab bridge (Node service) ──────────────┘   push: 
 |---|---|---|
 | 0 Open-source groundwork | License, docs, environment hygiene, CI | Done |
 | 1 Foundation | Login, roles, audit log, storage adapter, single API, Docker Compose | Done |
-| 2 Core LIS | 2a: catalogue, patients, orders, specimen barcodes and browser label printing. 2b: result entry, review → verify → release, corrections, printable patient report. 2c: two-factor sign-in, tamper-evident audit log | In progress |
+| 2 Core LIS | 2a: catalogue, patients, orders, specimen barcodes and browser label printing. 2b: result entry, review → verify → release, corrections, printable patient report. 2c: two-factor sign-in, tamper-evident audit log | Done |
 | 3 Imports + monorepo | Workspaces and TypeScript with a `shared` package; CSV/XLSX mapping wizard, HL7 file import, PDF attachments | |
 | 4 Bridge + analyzers | Bridge service (also a Compose service), ASTM/HL7 drivers, simulator, ZPL label printing, instruments and message-log pages | |
 | 5 EMR interface | ORM/OML in, ORU^R01 out with ACK, retry and dead-letter handling; file/SFTP export; resend | |

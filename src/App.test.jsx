@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, vi } from 'vitest';
 import App from './App';
 import { normalizeSubmission } from './lib/api';
@@ -8,6 +8,10 @@ const auth = vi.hoisted(() => ({
     session: null,
     signIn: vi.fn(),
     signOut: vi.fn(),
+    verifyTotp: vi.fn(),
+    verifyBackupCode: vi.fn(),
+    enable: vi.fn(),
+    listUsers: vi.fn(),
 }));
 
 vi.mock('./lib/auth', async (importOriginal) => {
@@ -18,7 +22,12 @@ vi.mock('./lib/auth', async (importOriginal) => {
             useSession: () => ({ data: auth.session, isPending: false }),
             signIn: { email: (...args) => auth.signIn(...args) },
             signOut: (...args) => auth.signOut(...args),
-            admin: { listUsers: vi.fn(async () => ({ data: { users: [] } })) },
+            admin: { listUsers: (...args) => auth.listUsers(...args) },
+            twoFactor: {
+                verifyTotp: (...args) => auth.verifyTotp(...args),
+                verifyBackupCode: (...args) => auth.verifyBackupCode(...args),
+                enable: (...args) => auth.enable(...args),
+            },
         },
     };
 });
@@ -52,11 +61,15 @@ vi.mock('./lib/api', async (importOriginal) => {
         fetchSettings: vi.fn(),
         receiveByBarcode: vi.fn(),
         markLabelsPrinted: vi.fn(),
+        fetchMe: vi.fn(),
+        resetTwoFactor: vi.fn(),
+        verifyAuditLog: vi.fn(),
     });
     return { ...real, ...api };
 });
 
-const user = (role) => ({ user: { id: `u-${role}`, name: `Test ${role}`, email: `${role}@lab.test`, role } });
+// Verifiers and admins have two-factor sign-in on, as they must.
+const user = (role, extra = {}) => ({ user: { id: `u-${role}`, name: `Test ${role}`, email: `${role}@lab.test`, role, twoFactorEnabled: role !== 'technician', ...extra } });
 
 function renderAt(path) {
     window.history.pushState({}, '', path);
@@ -74,7 +87,11 @@ beforeEach(() => {
     api.fetchSettings.mockResolvedValue(settings);
     api.receiveByBarcode.mockResolvedValue({ specimen: { ...detail.specimens[0], status: 'received' }, order: { accession: '261208-0001', priority: 'routine' }, patient });
     api.markLabelsPrinted.mockResolvedValue({ updated: 1 });
+    api.fetchMe.mockResolvedValue({ twoFactorEnabled: false, twoFactorRequired: false });
+    api.resetTwoFactor.mockResolvedValue(undefined);
     auth.session = null;
+    for (const fn of [auth.verifyTotp, auth.verifyBackupCode, auth.enable]) fn.mockReset();
+    auth.listUsers.mockReset().mockResolvedValue({ data: { users: [] } });
     auth.signIn.mockReset();
     auth.signOut.mockReset().mockImplementation(async () => {
         auth.session = null;
@@ -227,4 +244,133 @@ test('normalizeSubmission reads both stored record shapes', () => {
 
     const newer = normalizeSubmission({ templateName: 'Blood Test', date: '2024-09-01T10:00:00Z', formData: { patientName: 'B', labID: '2', caseID: '3', attachmentId: 'abc' } }, 1);
     expect(newer).toMatchObject({ patientName: 'B', labID: '2', caseID: '3', results: [], attachmentId: 'abc', legacyFile: false });
+});
+
+// ---------- Two-factor sign-in and the audit log (Phase 2c) ----------
+
+const typeInto = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+test('after the password, people with two-factor sign-in enter a code', async () => {
+    auth.signIn.mockResolvedValue({ data: { twoFactorRedirect: true, twoFactorMethods: ['totp'] }, error: null });
+    auth.verifyTotp.mockResolvedValueOnce({ error: { status: 401, code: 'INVALID_CODE' } }).mockImplementationOnce(async () => {
+        auth.session = user('verifier');
+        return { data: {}, error: null };
+    });
+    renderAt('/login?next=%2Freview');
+    typeInto(/email/i, 'verifier@lab.test');
+    typeInto(/password/i, 'a-password-123');
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+
+    const code = await screen.findByLabelText('Code');
+    fireEvent.change(code, { target: { value: '12345' } });
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled(); // six digits needed
+    fireEvent.change(code, { target: { value: '123 456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/didn’t work/);
+    expect(auth.verifyTotp).toHaveBeenCalledWith({ code: '123456' });
+
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: '654321' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(window.location.pathname).toBe('/review'));
+});
+
+test('a backup code can be used instead, and an expired step starts over', async () => {
+    auth.signIn.mockResolvedValue({ data: { twoFactorRedirect: true }, error: null });
+    auth.verifyBackupCode.mockResolvedValue({ error: { status: 401, code: 'INVALID_TWO_FACTOR_COOKIE' } });
+    renderAt('/login');
+    typeInto(/email/i, 'admin@lab.test');
+    typeInto(/password/i, 'a-password-123');
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /backup code instead/i }));
+    fireEvent.change(screen.getByLabelText('Backup code'), { target: { value: 'abcde-fghij' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/took too long/);
+    expect(auth.verifyBackupCode).toHaveBeenCalledWith({ code: 'abcde-fghij' });
+    expect(screen.getByLabelText(/password/i)).toHaveValue('');
+});
+
+test('a verifier without two-factor sign-in sets it up before anything else', async () => {
+    auth.session = user('verifier', { twoFactorEnabled: false });
+    api.fetchMe.mockResolvedValue({ twoFactorEnabled: false, twoFactorRequired: true });
+    auth.enable.mockResolvedValue({
+        data: { totpURI: 'otpauth://totp/Scopex:verifier%40lab.test?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Scopex', backupCodes: ['aaaaa-11111', 'bbbbb-22222'] },
+        error: null,
+    });
+    auth.verifyTotp.mockResolvedValue({ data: {}, error: null });
+    renderAt('/');
+
+    expect(await screen.findByRole('heading', { name: 'Scopex' })).toBeInTheDocument();
+    expect(screen.getByText('Set up two-factor sign-in')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /worklist/i })).not.toBeInTheDocument();
+    typeInto('Your password', 'a-password-123');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByRole('img', { name: /QR code/ })).toBeInTheDocument();
+    expect(screen.getByText('JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP')).toBeInTheDocument();
+    expect(screen.getByText('aaaaa-11111')).toBeInTheDocument();
+    const finish = screen.getByRole('button', { name: 'Turn on two-factor sign-in' });
+    typeInto(/enter the code/i, '123456');
+    expect(finish).toBeDisabled(); // backup codes not confirmed yet
+    fireEvent.click(screen.getByLabelText('I’ve saved my backup codes'));
+    fireEvent.click(finish);
+    await waitFor(() => expect(auth.verifyTotp).toHaveBeenCalledWith({ code: '123456' }));
+    expect(await screen.findByRole('heading', { level: 1, name: /worklist/i })).toBeInTheDocument();
+    expect(auth.enable).toHaveBeenCalledWith({ password: 'a-password-123' });
+});
+
+test('demo accounts the server exempts go straight in', async () => {
+    auth.session = user('admin', { twoFactorEnabled: false });
+    api.fetchMe.mockResolvedValue({ twoFactorEnabled: false, twoFactorRequired: false });
+    renderAt('/');
+    expect(await screen.findByRole('heading', { level: 1, name: /worklist/i })).toBeInTheDocument();
+});
+
+test('admins see who has two-factor sign-in and can reset it for others', async () => {
+    auth.session = user('admin');
+    auth.listUsers.mockResolvedValue({
+        data: {
+            users: [
+                { id: 'u-admin', name: 'Test admin', email: 'admin@lab.test', role: 'admin', twoFactorEnabled: true, createdAt: '2026-12-01' },
+                { id: 'u-v', name: 'Vera Verifier', email: 'v@lab.test', role: 'verifier', twoFactorEnabled: true, createdAt: '2026-12-01' },
+                { id: 'u-n', name: 'New Verifier', email: 'n@lab.test', role: 'verifier', twoFactorEnabled: false, createdAt: '2026-12-01' },
+                { id: 'u-t', name: 'Tess Tech', email: 't@lab.test', role: 'technician', createdAt: '2026-12-01' },
+            ],
+        },
+    });
+    renderAt('/admin/users');
+    const row = (name) => within(screen.getByRole('table')).getByText(name).closest('tr');
+    await screen.findByText('Vera Verifier');
+    expect(within(row('Vera Verifier')).getByText('On')).toBeInTheDocument();
+    expect(within(row('New Verifier')).getByText('Not set up')).toBeInTheDocument();
+    expect(within(row('Tess Tech')).getByText('Off')).toBeInTheDocument();
+
+    fireEvent.click(row('Test admin'));
+    expect(await screen.findByText(/Two-factor sign-in/, { selector: 'h3' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset two-factor sign-in' })).not.toBeInTheDocument(); // not for yourself
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.click(row('Vera Verifier'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset two-factor sign-in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, reset it' }));
+    await waitFor(() => expect(api.resetTwoFactor).toHaveBeenCalledWith('u-v'));
+});
+
+test('the audit log check shows the result and the latest record', async () => {
+    auth.session = user('admin');
+    api.verifyAuditLog.mockResolvedValueOnce({
+        ok: true, rows: 42, latest: { seq: 42, hash: 'a'.repeat(64), at: '2026-12-09T10:00:00Z' }, earlier: { rows: 3 }, unchained: 0, problemCount: 0, problems: [],
+    }).mockResolvedValueOnce({
+        ok: false, rows: 41, latest: { seq: 42, hash: 'b'.repeat(64), at: '2026-12-09T10:00:00Z' }, earlier: { rows: 0 }, unchained: 0, problemCount: 2,
+        problems: [{ kind: 'edited', seq: 7 }, { kind: 'missing', seq: 9, upTo: 9 }],
+    });
+    renderAt('/admin/audit');
+    fireEvent.click(await screen.findByRole('button', { name: 'Check integrity' }));
+    expect(await screen.findByText('No changes found.')).toBeInTheDocument();
+    expect(screen.getByText(/42 records checked/)).toBeInTheDocument();
+    expect(screen.getByText('a'.repeat(64))).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check integrity' }));
+    expect(await screen.findByText('2 problems found.')).toBeInTheDocument();
+    expect(screen.getByText('Record 7 was changed after it was written.')).toBeInTheDocument();
+    expect(screen.getByText('Record numbers 9–9 are missing.')).toBeInTheDocument();
 });

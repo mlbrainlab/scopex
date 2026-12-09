@@ -21,6 +21,7 @@ const LabelsPage = lazy(() => import('./pages/LabelsPage'));
 const PatientReportPage = lazy(() => import('./pages/PatientReportPage'));
 const ReviewQueuePage = lazy(() => import('./pages/ReviewQueuePage'));
 const ReviewPage = lazy(() => import('./pages/ReviewPage'));
+const AuditPage = lazy(() => import('./pages/AuditPage'));
 
 const lazyPage = (Page) => (
     <Suspense fallback={<p className="muted">{t('common.loading')}</p>}>
@@ -53,6 +54,7 @@ export default function App() {
                                 <Route path="admin/users" element={lazyPage(UsersPage)} />
                                 <Route path="admin/catalogue" element={lazyPage(CataloguePage)} />
                                 <Route path="admin/settings" element={lazyPage(LabSettingsPage)} />
+                                <Route path="admin/audit" element={lazyPage(AuditPage)} />
                             </Route>
                             {/* Addresses from before Phase 2. */}
                             <Route path="admin" element={<Navigate to="/dashboard" replace />} />
