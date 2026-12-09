@@ -15,7 +15,8 @@ What works today:
 - Result entry with L/H/LL/HH/A flags, review by a second person before release, and corrections as new versions that never overwrite a released one
 - Printable patient report, marked when it was corrected
 - Dashboard of tests ordered, results released and turnaround; old free-text reports stay read-only under "Legacy reports"
-- Audit log of sign-ins and of every read and write of patient data
+- Two-factor sign-in (authenticator app plus backup codes), required for verifiers and admins
+- Tamper-evident audit log of sign-ins and of every read and write of patient data, with an integrity check ([design](docs/audit-log.md))
 - Light and dark themes, responsive down to phone width
 
 ### Roadmap
@@ -23,7 +24,7 @@ What works today:
 | Phase | What it adds |
 |---|---|
 | 1 Foundation ✓ | Login and roles, audit log, durable file storage, Docker install |
-| 2 Core LIS | Configurable test catalogue (units, reference ranges, LOINC), patients, orders, specimen barcodes and label printing, review → verify → release workflow, corrections |
+| 2 Core LIS ✓ | Configurable test catalogue (units, reference ranges, LOINC), patients, orders, specimen barcodes and label printing, review → verify → release workflow, corrections, printable patient report, two-factor sign-in, tamper-evident audit log |
 | 3 Imports | CSV/Excel import with column mapping, HL7 file import, PDF attachments |
 | 4 Lab bridge | On-site service connecting analyzers over ASTM (E1381/E1394) and HL7 v2/MLLP, serial or TCP; analyzer simulator; Zebra (ZPL) label printing |
 | 5 EMR interface | Orders in (ORM^O01, OML^O21), results out (ORU^R01) with acknowledgements and retries, file and SFTP export |

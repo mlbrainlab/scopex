@@ -47,9 +47,29 @@ docker compose run --rm app node scripts/create-admin.js
 
 It asks for an email, name and password. Then open `BETTER_AUTH_URL` in a browser and sign in. Add the rest of your staff from the **Users** page; there is no public sign-up.
 
+## Two-factor sign-in
+
+Verifiers and admins must set up two-factor sign-in the first time they sign in: they scan a QR code with an authenticator app on their phone and save ten one-time backup codes. From then on every sign-in asks for a code from the app; devices are never remembered, since lab computers are shared. Technicians sign in with a password alone.
+
+If someone loses their phone and their backup codes, another admin opens them on the **Users** page and chooses **Reset two-factor sign-in**. If that person is the only admin, reset it on the server:
+
+```bash
+docker compose run --rm app npm run reset-2fa -- admin@lab.example
+```
+
+## Checking the audit log
+
+Every sign-in and every read or change of patient data is recorded, and each record is chained to the one before it ([how](audit-log.md)). To check that nothing stored has been changed, open **Admin → Audit log → Check integrity**, or run:
+
+```bash
+docker compose run --rm app npm run audit:verify
+```
+
+Both show the latest record's number and fingerprint. Write them down somewhere outside Scopex now and then (a dated logbook is fine); `npm run audit:verify -- --expect <number>:<fingerprint>` later confirms that record is still there, unchanged, which catches even someone who rewrote the database.
+
 ## Trying it out: demo mode
 
-Put `DEMO_MODE=true` in `.env` to skip creating an admin. Scopex then creates three test accounts, **Demo Admin**, **Demo Technician** and **Demo Verifier** (so you can try two-person verification), loads the example test catalogue, and lists the accounts on the sign-in screen: one click signs you in. Anyone who can open the site can do the same, as admin too, so use demo mode only with test data, never on an install that holds real patient data. Set it back to `false` (or remove it) to hide the accounts; they stay in the database until an admin deactivates them on the **Users** page.
+Put `DEMO_MODE=true` in `.env` to skip creating an admin. Scopex then creates three test accounts, **Demo Admin**, **Demo Technician** and **Demo Verifier** (so you can try two-person verification), loads the example test catalogue, and lists the accounts on the sign-in screen: one click signs you in, without two-factor sign-in while demo mode is on. Anyone who can open the site can do the same, as admin too, so use demo mode only with test data, never on an install that holds real patient data. Set it back to `false` (or remove it) to hide the accounts; they stay in the database until an admin deactivates them on the **Users** page.
 
 ## HTTPS
 
