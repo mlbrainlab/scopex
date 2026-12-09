@@ -31,6 +31,7 @@ export function errorHandler(err, req, res, _next) {
     }
     if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Request is too large' });
     if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
+    if (err?.code === 11000) return res.status(409).json({ error: 'Already exists', fields: Object.keys(err.keyPattern ?? {}) });
 
     logger.error({ err: { message: err?.message, name: err?.name, stack: err?.stack }, path: req.path, userId: req.user?.id }, 'unhandled error');
     res.status(500).json({ error: 'Something went wrong' });

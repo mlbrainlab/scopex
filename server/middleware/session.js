@@ -27,3 +27,8 @@ export function requireRole(...roles) {
         next();
     };
 }
+
+// Who did something, as stored on records: id plus a display name.
+export function actorOf(req) {
+    return { id: req.user.id, name: req.user.name || req.user.email };
+}

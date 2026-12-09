@@ -1,16 +1,29 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import Layout from './components/Layout';
 import RequireAuth from './components/RequireAuth';
 import { ToastProvider } from './components/Toast';
-import OrdersPage from './pages/OrdersPage';
 import LoginPage from './pages/LoginPage';
+import WorklistPage from './pages/WorklistPage';
+import { t } from './i18n';
 
-// Chart.js only loads when someone opens the dashboard.
+// Less-used screens load on demand (Chart.js only with the dashboard).
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const UsersPage = lazy(() => import('./pages/UsersPage'));
+const NewOrderPage = lazy(() => import('./pages/NewOrderPage'));
+const OrderPage = lazy(() => import('./pages/OrderPage'));
+const ReceivePage = lazy(() => import('./pages/ReceivePage'));
+const PatientsPage = lazy(() => import('./pages/PatientsPage'));
+const PatientPage = lazy(() => import('./pages/PatientPage'));
+const CataloguePage = lazy(() => import('./pages/CataloguePage'));
+const LabSettingsPage = lazy(() => import('./pages/LabSettingsPage'));
+const LabelsPage = lazy(() => import('./pages/LabelsPage'));
 
-const loading = <p className="muted">Loading…</p>;
+const lazyPage = (Page) => (
+    <Suspense fallback={<p className="muted">{t('common.loading')}</p>}>
+        <Page />
+    </Suspense>
+);
 
 export default function App() {
     return (
@@ -19,26 +32,23 @@ export default function App() {
                 <Routes>
                     <Route path="login" element={<LoginPage />} />
                     <Route element={<RequireAuth />}>
+                        <Route path="print/labels/:accession" element={lazyPage(LabelsPage)} />
                         <Route element={<Layout />}>
-                            <Route index element={<OrdersPage />} />
-                            <Route
-                                path="admin"
-                                element={
-                                    <Suspense fallback={loading}>
-                                        <DashboardPage />
-                                    </Suspense>
-                                }
-                            />
+                            <Route index element={<WorklistPage />} />
+                            <Route path="orders/new" element={lazyPage(NewOrderPage)} />
+                            <Route path="orders/:accession" element={lazyPage(OrderPage)} />
+                            <Route path="receive" element={lazyPage(ReceivePage)} />
+                            <Route path="patients" element={lazyPage(PatientsPage)} />
+                            <Route path="patients/:id" element={lazyPage(PatientPage)} />
+                            <Route path="dashboard" element={lazyPage(DashboardPage)} />
                             <Route element={<RequireAuth roles={['admin']} />}>
-                                <Route
-                                    path="users"
-                                    element={
-                                        <Suspense fallback={loading}>
-                                            <UsersPage />
-                                        </Suspense>
-                                    }
-                                />
+                                <Route path="admin/users" element={lazyPage(UsersPage)} />
+                                <Route path="admin/catalogue" element={lazyPage(CataloguePage)} />
+                                <Route path="admin/settings" element={lazyPage(LabSettingsPage)} />
                             </Route>
+                            {/* Addresses from before Phase 2. */}
+                            <Route path="admin" element={<Navigate to="/dashboard" replace />} />
+                            <Route path="users" element={<Navigate to="/admin/users" replace />} />
                             <Route path="*" element={<NotFound />} />
                         </Route>
                     </Route>
@@ -52,8 +62,8 @@ function NotFound() {
     return (
         <div className="page-header">
             <div>
-                <h1>Page not found</h1>
-                <p className="page-lede">Use the navigation above to get back to lab orders.</p>
+                <h1>{t('notFound.title')}</h1>
+                <p className="page-lede">{t('notFound.lede')}</p>
             </div>
         </div>
     );

@@ -1,0 +1,38 @@
+import { t } from '../i18n';
+
+// Status pill with an icon and a label, so colour is never the only cue.
+const TONES = {
+    ordered: 'pending',
+    in_progress: 'info',
+    completed: 'good',
+    cancelled: 'neutral',
+    awaiting_collection: 'pending',
+    collected: 'info',
+    received: 'good',
+    rejected: 'danger',
+};
+
+const ICONS = {
+    pending: (
+        <>
+            <circle cx="12" cy="12" r="8.5" />
+            <path d="M12 8v4.5l3 2" />
+        </>
+    ),
+    info: <path d="M5 12h14M13 6l6 6-6 6" />,
+    good: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+    danger: <path d="M7 7l10 10M17 7L7 17" />,
+    neutral: <path d="M6 12h12" />,
+};
+
+export default function StatusBadge({ status }) {
+    const tone = TONES[status] ?? 'neutral';
+    return (
+        <span className={`status status-${tone}`}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {ICONS[tone]}
+            </svg>
+            {t(`status.${status}`)}
+        </span>
+    );
+}

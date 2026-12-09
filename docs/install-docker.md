@@ -23,6 +23,7 @@ Edit `.env` and set at least:
 | `BETTER_AUTH_SECRET` | A long random value. Generate one with `openssl rand -base64 32`. Keep it secret: anyone with it can forge sessions. |
 | `BETTER_AUTH_URL` | The address people type to open Scopex, for example `https://scopex.mylab.org` or `http://192.168.1.20:4600`. |
 | `SCOPEX_PORT` | The port Scopex is published on (default `4600`). |
+| `LAB_TIMEZONE` | Recommended. The lab's timezone (IANA name, for example `Africa/Cairo` or `Asia/Riyadh`). Accession numbers (`YYMMDD-NNNN`) use the date in this zone. It only sets the starting value: after that, admins change it in **Admin → Lab settings**. Without it, Docker uses UTC. |
 
 Docker Compose sets `MONGO_URI` itself; you don't need to change it.
 
@@ -48,7 +49,7 @@ It asks for an email, name and password. Then open `BETTER_AUTH_URL` in a browse
 
 ## Trying it out: demo mode
 
-Put `DEMO_MODE=true` in `.env` to skip creating an admin. Scopex then creates two test accounts, **Demo Admin** and **Demo Technician**, and lists them on the sign-in screen: one click signs you in. Anyone who can open the site can do the same, as admin too, so use demo mode only with test data, never on an install that holds real patient data. Set it back to `false` (or remove it) to hide the accounts; they stay in the database until an admin deactivates them on the **Users** page.
+Put `DEMO_MODE=true` in `.env` to skip creating an admin. Scopex then creates three test accounts, **Demo Admin**, **Demo Technician** and **Demo Verifier** (so you can try two-person verification), loads the example test catalogue, and lists the accounts on the sign-in screen: one click signs you in. Anyone who can open the site can do the same, as admin too, so use demo mode only with test data, never on an install that holds real patient data. Set it back to `false` (or remove it) to hide the accounts; they stay in the database until an admin deactivates them on the **Users** page.
 
 ## HTTPS
 
