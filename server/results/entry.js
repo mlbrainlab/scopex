@@ -2,11 +2,12 @@ import { flagFor, parseNumber, pickRange } from '../../shared/flags.js';
 
 // Turns typed results into stored values for one panel: each value carries
 // its unit, reference range, critical limits and flag as they are now.
-// Blank results are left out. Returns the problems too, so the caller decides
-// what a draft may keep and what blocks a submission.
+// Blank results are left out, and so are results the catalogue has since
+// switched off (a correction may still carry them). Returns the problems too,
+// so the caller decides what a draft may keep and what blocks a submission.
 export function buildValues(panel, raw, patient) {
     const active = panel.analytes.filter((a) => a.active !== false);
-    const known = new Set(active.map((a) => a.key));
+    const known = new Set(panel.analytes.map((a) => a.key));
     const unknown = Object.keys(raw).filter((k) => !known.has(k));
     const values = [];
     const missing = [];

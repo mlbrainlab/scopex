@@ -247,6 +247,40 @@ describe('corrections', () => {
         expect((await Report.findById(after._id).lean()).releasedAt).toEqual(before.releasedAt);
     });
 
+    test('a result the catalogue switched off since doesn’t block a correction', async () => {
+        const order = await receivedOrder({ panels: ['BIOCHEM'] });
+        const values = { 'Alpha Glucosidase': '25', Fructose: '13', Zinc: '80' };
+        expect((await agents.technician.post(url(order, 'BIOCHEM', 'submit')).send({ values })).status).toBe(200);
+        expect((await agents.verifier.post(url(order, 'BIOCHEM', 'verify')).send({})).status).toBe(200);
+
+        const panel = (await agents.admin.get('/api/v1/panels')).body.find((p) => p.code === 'BIOCHEM');
+        const analytes = panel.analytes.map((a) => (a.key === 'Zinc' ? { ...a, active: false } : a));
+        const off = await agents.admin.patch('/api/v1/panels/BIOCHEM').send({ name: panel.name, color: panel.color, containerType: panel.containerType, active: true, analytes });
+        expect(off.status).toBe(200);
+        try {
+            expect((await agents.technician.post(url(order, 'BIOCHEM', 'correct')).send({ reason: 'Recalculated' })).status).toBe(200);
+            // An older client may still send the switched-off result: it is left out, not refused.
+            const res = await agents.technician.post(url(order, 'BIOCHEM', 'submit')).send({ values: { ...values, Fructose: '14' } });
+            expect(res.status).toBe(200);
+            expect(res.body.report.versions[1].values.map((v) => v.key)).toEqual(['Alpha Glucosidase', 'Fructose']);
+            expect(res.body.report.versions[0].values.map((v) => v.key)).toContain('Zinc');
+            // A key that was never in the catalogue is still refused.
+            await agents.verifier.post(url(order, 'BIOCHEM', 'send-back')).send({ comment: 'x' });
+            expect((await agents.technician.put(url(order, 'BIOCHEM')).send({ values: { Copper: '1' } })).status).toBe(400);
+        } finally {
+            await agents.admin.patch('/api/v1/panels/BIOCHEM').send({ name: panel.name, color: panel.color, containerType: panel.containerType, active: true, analytes: panel.analytes });
+        }
+    });
+
+    test('a specimen whose results were released can’t be rejected any more', async () => {
+        const order = await receivedOrder();
+        await submit(agents.technician, order, CBC_OK);
+        await agents.verifier.post(url(order, 'CBC', 'verify')).send({});
+        const res = await agents.technician.post(`/api/v1/specimens/${order.specimens[0]._id}/reject`).send({ reason: 'Late' });
+        expect(res.status).toBe(409);
+        expect(res.body.code).toBe('has_results');
+    });
+
     test('only released results can be corrected', async () => {
         const order = await receivedOrder();
         await save(agents.technician, order, CBC_OK);

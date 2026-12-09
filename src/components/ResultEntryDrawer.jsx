@@ -73,7 +73,9 @@ export default function ResultEntryDrawer({ accession, code, onClose, onChanged 
     const send = async (submit) => {
         setBusy(true);
         try {
-            const body = { values, comment, rev: report?.rev ?? 0 };
+            // Only the fields on screen: results the catalogue switched off since are dropped.
+            const shown = Object.fromEntries(analytes.filter((a) => a.key in values).map((a) => [a.key, values[a.key]]));
+            const body = { values: shown, comment, rev: report?.rev ?? 0 };
             const res = submit ? await submitReport(accession, code, body) : await saveReport(accession, code, body);
             setData((d) => ({ ...d, report: res.report }));
             onChanged?.();

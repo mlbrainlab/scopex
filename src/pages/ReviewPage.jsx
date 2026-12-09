@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { t } from '../i18n';
 import { errorMessage, fetchReport, sendBackReport, verifyReport } from '../lib/api';
-import { ageText, currentVersion, formatDateTime, formatDay, patientName, reportState, sexLabel } from '../lib/lis';
+import { ageText, currentVersion, formatDateTime, formatDay, formatFullDateTime, patientName, reportState, sexLabel } from '../lib/lis';
 import { isCritical } from '../../shared/flags.js';
 import ReasonDrawer from '../components/ReasonDrawer';
 import ResultsTable from '../components/ResultsTable';
@@ -148,7 +148,7 @@ export default function ReviewPage() {
                 <ResultsTable values={version?.values} previous={previous} />
                 {previous && (
                     <p className="muted small card-pad">
-                        {t('review.previousFrom', { accession: previous.accession, when: formatDateTime(previous.releasedAt) })}
+                        {t('review.previousFrom', { accession: previous.accession, when: formatFullDateTime(previous.releasedAt) })}
                     </p>
                 )}
             </section>

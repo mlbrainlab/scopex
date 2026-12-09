@@ -41,6 +41,14 @@ export function formatDateTime(value) {
     return Number.isNaN(d.getTime()) ? '—' : dateTimeFmt.format(d);
 }
 
+// With the year, for anything kept (the patient report) or possibly old.
+const fullDateTimeFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+export function formatFullDateTime(value) {
+    if (!value) return '—';
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? '—' : fullDateTimeFmt.format(d);
+}
+
 // Barcode as printed on a label: 261208004201 → 261208-0042 · 01.
 export function printedBarcode(barcode) {
     const m = /^(\d{6})(\d+)(\d{2})$/.exec(barcode ?? '');

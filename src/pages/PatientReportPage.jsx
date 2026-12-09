@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { t } from '../i18n';
 import { fetchPatientReport, markReportPrinted } from '../lib/api';
-import { ageText, formatDateTime, formatDay, patientName, sexLabel } from '../lib/lis';
+import { ageText, formatDay, formatFullDateTime, patientName, sexLabel } from '../lib/lis';
 import { rangeText } from '../../shared/flags.js';
 
 // The patient report: released results only, laid out for A4 or Letter.
@@ -89,11 +89,11 @@ export default function PatientReportPage() {
                         </div>
                         <div>
                             <dt>{t('report.collected')}</dt>
-                            <dd>{formatDateTime(collected)}</dd>
+                            <dd>{formatFullDateTime(collected)}</dd>
                         </div>
                         <div>
                             <dt>{t('report.received')}</dt>
-                            <dd>{formatDateTime(received)}</dd>
+                            <dd>{formatFullDateTime(received)}</dd>
                         </div>
                     </dl>
                 </section>
@@ -104,7 +104,7 @@ export default function PatientReportPage() {
                         {corrected && (
                             <div className="report-corrected" role="note">
                                 <strong>{t('report.corrected')}</strong>{' '}
-                                {t('report.correctedDetail', { when: formatDateTime(originalReleasedAt), reason: version.correctionReason })}
+                                {t('report.correctedDetail', { when: formatFullDateTime(originalReleasedAt), reason: version.correctionReason })}
                             </div>
                         )}
                         <table className="report-table">
@@ -134,7 +134,7 @@ export default function PatientReportPage() {
                             {t('report.verifiedLine', {
                                 entered: version.enteredBy?.name ?? '—',
                                 verified: version.verifiedBy?.name ?? '—',
-                                when: formatDateTime(version.verifiedAt),
+                                when: formatFullDateTime(version.verifiedAt),
                             })}
                         </p>
                     </section>
@@ -157,7 +157,7 @@ export default function PatientReportPage() {
                 <footer className="report-footer">
                     <p className="report-legend">{t('report.legend')}</p>
                     {lab.reportFooter && <p>{lab.reportFooter}</p>}
-                    <p>{t('report.printedBy', { when: formatDateTime(new Date()) })}</p>
+                    <p>{t('report.printedBy', { when: formatFullDateTime(new Date()) })}</p>
                 </footer>
             </article>
         </div>

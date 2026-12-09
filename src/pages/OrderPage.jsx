@@ -229,7 +229,7 @@ export default function OrderPage() {
                                                     {t('specimen.receive')}
                                                 </button>
                                             )}
-                                            {s.status !== 'rejected' && (
+                                            {s.status !== 'rejected' && !reports.some((r) => r.releasedAt && s.panelCodes.includes(r.panel.code)) && (
                                                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReasonFor({ kind: 'reject', specimen: s })}>
                                                     {t('specimen.reject')}
                                                 </button>
