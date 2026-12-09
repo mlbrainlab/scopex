@@ -34,7 +34,8 @@ vi.mock('./lib/api', async (importOriginal) => {
     return { ...real, ...api };
 });
 
-const user = (role) => ({ user: { id: `u-${role}`, name: `Test ${role}`, email: `${role}@lab.test`, role } });
+// Verifiers and admins have two-factor sign-in on, as they must.
+const user = (role, extra = {}) => ({ user: { id: `u-${role}`, name: `Test ${role}`, email: `${role}@lab.test`, role, twoFactorEnabled: role !== 'technician', ...extra } });
 const patient = { _id: 'p1', mrn: 'T-1', familyName: 'Testperson', givenName: 'Alex', dob: '1980-04-02', sex: 'F' };
 const cbc = {
     code: 'CBC',
