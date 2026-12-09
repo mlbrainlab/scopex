@@ -19,6 +19,7 @@ import { specimensRouter } from './routes/specimens.js';
 import { reportsRouter } from './routes/reports.js';
 import { statsRouter } from './routes/stats.js';
 import { auditRouter } from './routes/audit.js';
+import { meRouter, usersRouter } from './routes/users.js';
 import { createStorage } from './storage/index.js';
 import { demoRouter } from './demo.js';
 import { logger } from './logger.js';
@@ -27,6 +28,7 @@ import { logger } from './logger.js';
 // api/index.js exports it as a Vercel function.
 export function createApp({ storage = createStorage(), serveStatic = config.serveStatic, staticDir = 'build', demo = config.demo } = {}) {
     const app = express();
+    app.locals.demo = demo;
     app.disable('x-powered-by');
     app.set('trust proxy', 1);
 
@@ -83,6 +85,8 @@ export function createApp({ storage = createStorage(), serveStatic = config.serv
     app.use('/api/v1/reports', reportsRouter());
     app.use('/api/v1/stats', statsRouter());
     app.use('/api/v1/audit', auditRouter());
+    app.use('/api/v1/me', meRouter());
+    app.use('/api/v1/users', usersRouter());
     if (demo) {
         logger.warn('DEMO_MODE is on: demo accounts, admin included, are listed on the sign-in screen');
         app.use('/api/v1/demo', demoRouter());

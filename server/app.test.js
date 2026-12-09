@@ -6,6 +6,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Writable } from 'node:stream';
+import { enrolTwoFactor, totp } from './test-helpers.js';
 
 // All data here is synthetic.
 const ORIGIN = 'http://localhost:4600';
@@ -13,6 +14,7 @@ const PASSWORD = 'correct-horse-battery';
 
 let mongo, tmp, app, auth, AuditLog, FormSubmission, disconnectDb, createLocalStorage;
 const agents = {};
+const secrets = {};
 
 async function signedInAgent(email) {
     const agent = request.agent(app);
@@ -39,6 +41,7 @@ beforeAll(async () => {
     for (const role of ['technician', 'verifier', 'admin']) {
         await a.api.createUser({ body: { email: `${role}@lab.test`, name: `Test ${role}`, password: PASSWORD, role } });
         agents[role] = await signedInAgent(`${role}@lab.test`);
+        if (role !== 'technician') secrets[role] = (await enrolTwoFactor(agents[role])).secret;
     }
     agents.anonymous = request.agent(app);
 }, 120_000);
@@ -163,7 +166,9 @@ describe('audit log', () => {
     });
 
     test('records sign-ins, failed sign-ins and admin actions', async () => {
-        await signedInAgent('verifier@lab.test');
+        // The verifier signs in in two steps: password, then code.
+        const verifier = await signedInAgent('verifier@lab.test');
+        await verifier.post('/api/auth/two-factor/verify-totp').set('Origin', ORIGIN).send({ code: totp(secrets.verifier) });
         await request(app).post('/api/auth/sign-in/email').set('Origin', ORIGIN).send({ email: 'verifier@lab.test', password: 'wrong-password' });
         await agents.admin
             .post('/api/auth/admin/create-user')
@@ -175,8 +180,10 @@ describe('audit log', () => {
 
         const rows = await AuditLog.find({ at: { $gte: before } }).lean();
         const actions = rows.map((r) => r.action);
-        expect(actions).toEqual(expect.arrayContaining(['auth.sign_in', 'auth.sign_in_failed', 'auth.sign_out', 'user.create-user']));
+        expect(actions).toEqual(expect.arrayContaining(['auth.sign_in_code_required', 'auth.sign_in', 'auth.sign_in_failed', 'auth.sign_out', 'user.create-user']));
+        expect(rows.find((r) => r.action === 'auth.sign_in_code_required').actor).toMatchObject({ email: 'verifier@lab.test', role: 'verifier' });
         expect(rows.find((r) => r.action === 'auth.sign_in').actor).toMatchObject({ email: 'verifier@lab.test', role: 'verifier' });
+        expect(rows.find((r) => r.action === 'auth.sign_in').details).toEqual({ method: 'totp' });
         expect(rows.find((r) => r.action === 'auth.sign_out').actor).toMatchObject({ email: 'technician@lab.test', role: 'technician' });
         expect(rows.find((r) => r.action === 'user.create-user').actor.role).toBe('admin');
     });
