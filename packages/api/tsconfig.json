@@ -1,0 +1,11 @@
+{
+  // New API code is TypeScript. Existing JavaScript is allowed (so TS files
+  // can import it) but not type-checked until it is converted.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false,
+    "types": ["node"]
+  },
+  "include": ["server", "scripts", "server.js", "vitest.config.js"]
+}

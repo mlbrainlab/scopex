@@ -1,0 +1,13 @@
+{
+  // Compiles src/ to dist/ (JavaScript plus type declarations) for the API at
+  // run time: Docker and Vercel load dist/, development loads src/ directly.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts"]
+}

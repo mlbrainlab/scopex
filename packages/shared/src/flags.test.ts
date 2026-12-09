@@ -24,26 +24,26 @@ describe('ageInDays', () => {
 
 describe('pickRange', () => {
     test('picks by sex and age', () => {
-        expect(pickRange(hb.refRanges, { sex: 'F', ageDays: 40 * 365 }).low).toBe(12);
-        expect(pickRange(hb.refRanges, { sex: 'M', ageDays: 40 * 365 }).low).toBe(13.5);
-        expect(pickRange(hb.refRanges, { sex: 'M', ageDays: 5 * 365 }).low).toBe(11);
+        expect(pickRange(hb.refRanges, { sex: 'F', ageDays: 40 * 365 })?.low).toBe(12);
+        expect(pickRange(hb.refRanges, { sex: 'M', ageDays: 40 * 365 })?.low).toBe(13.5);
+        expect(pickRange(hb.refRanges, { sex: 'M', ageDays: 5 * 365 })?.low).toBe(11);
     });
 
     test('a range limited by age needs a known age; one limited by sex needs that sex', () => {
         expect(pickRange(hb.refRanges, { sex: 'F', ageDays: null })).toBeNull();
         expect(pickRange(hb.refRanges, { sex: 'U', ageDays: 40 * 365 })).toBeNull();
-        expect(pickRange([{ sex: 'any', low: 1, high: 2 }], { sex: 'O', ageDays: null }).low).toBe(1);
+        expect(pickRange([{ sex: 'any', low: 1, high: 2 }], { sex: 'O', ageDays: null })?.low).toBe(1);
     });
 
     test('the age limits include the start day and exclude the end day', () => {
-        expect(pickRange(hb.refRanges, { sex: 'F', ageDays: ADULT }).low).toBe(12);
-        expect(pickRange(hb.refRanges, { sex: 'F', ageDays: ADULT - 1 }).low).toBe(11);
+        expect(pickRange(hb.refRanges, { sex: 'F', ageDays: ADULT })?.low).toBe(12);
+        expect(pickRange(hb.refRanges, { sex: 'F', ageDays: ADULT - 1 })?.low).toBe(11);
     });
 
     test('a range for the patient’s sex wins over one for any sex', () => {
         const ranges = [{ sex: 'any', low: 1 }, { sex: 'F', low: 2 }];
-        expect(pickRange(ranges, { sex: 'F' }).low).toBe(2);
-        expect(pickRange(ranges, { sex: 'M' }).low).toBe(1);
+        expect(pickRange(ranges, { sex: 'F' })?.low).toBe(2);
+        expect(pickRange(ranges, { sex: 'M' })?.low).toBe(1);
     });
 });
 

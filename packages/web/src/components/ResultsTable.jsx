@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import { rangeText } from '../../shared/flags.js';
+import { rangeText } from '@scopex/shared/flags';
 import FlagBadge from './FlagBadge';
 
 // Stored results with their flag, unit and the reference range they were

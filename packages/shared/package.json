@@ -1,0 +1,21 @@
+{
+  "name": "@scopex/shared",
+  "version": "0.1.0",
+  "description": "Code shared by the Scopex API, web app and (later) the lab bridge",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    "./*": {
+      "source": "./src/*.ts",
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  // New web code is TypeScript (.ts/.tsx). Existing JSX is allowed but not
+  // type-checked until it is converted. Vite does the bundling.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "allowJs": true,
+    "checkJs": false,
+    "types": ["vite/client"]
+  },
+  "include": ["src", "vite.config.js"]
+}

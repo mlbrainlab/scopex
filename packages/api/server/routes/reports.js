@@ -10,7 +10,7 @@ import { actorOf, requireAuth, requireRole } from '../middleware/session.js';
 import { validate } from '../middleware/errors.js';
 import { auditReq } from '../audit.js';
 import { ROLES } from '../roles.js';
-import { ageInDays } from '../../shared/flags.js';
+import { ageInDays } from '@scopex/shared/flags';
 import { buildValues } from '../results/entry.js';
 import { refreshOrderStatus } from './orders.js';
 import { publicPatient } from './patients.js';

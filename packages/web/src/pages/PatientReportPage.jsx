@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router';
 import { t } from '../i18n';
 import { fetchPatientReport, markReportPrinted } from '../lib/api';
 import { ageText, formatDay, formatFullDateTime, patientName, sexLabel } from '../lib/lis';
-import { rangeText } from '../../shared/flags.js';
+import { rangeText } from '@scopex/shared/flags';
 
 // The patient report: released results only, laid out for A4 or Letter.
 // Opening it and printing it are both recorded in the audit log.
