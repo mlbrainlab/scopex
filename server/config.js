@@ -2,8 +2,9 @@ import { config as loadEnv } from 'dotenv';
 
 // Local development reads .env.local, then .env (the first file wins for a
 // variable). Docker and Vercel pass real environment variables instead, and
-// those always win over files.
-loadEnv({ path: ['.env.local', '.env'], quiet: true });
+// those always win over files. Tests never read them, so a developer's own
+// settings (demo mode, a database) can't change what the tests see.
+if (!process.env.VITEST) loadEnv({ path: ['.env.local', '.env'], quiet: true });
 
 const env = process.env;
 const isProd = env.NODE_ENV === 'production';

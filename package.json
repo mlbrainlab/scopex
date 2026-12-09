@@ -36,6 +36,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "create-admin": "node scripts/create-admin.js",
+    "audit:verify": "node scripts/verify-audit.js",
     "vercel-build": "vite build"
   },
   "engines": {

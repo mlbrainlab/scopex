@@ -18,6 +18,7 @@ import { ordersRouter } from './routes/orders.js';
 import { specimensRouter } from './routes/specimens.js';
 import { reportsRouter } from './routes/reports.js';
 import { statsRouter } from './routes/stats.js';
+import { auditRouter } from './routes/audit.js';
 import { createStorage } from './storage/index.js';
 import { demoRouter } from './demo.js';
 import { logger } from './logger.js';
@@ -81,6 +82,7 @@ export function createApp({ storage = createStorage(), serveStatic = config.serv
     app.use('/api/v1/specimens', specimensRouter());
     app.use('/api/v1/reports', reportsRouter());
     app.use('/api/v1/stats', statsRouter());
+    app.use('/api/v1/audit', auditRouter());
     if (demo) {
         logger.warn('DEMO_MODE is on: demo accounts, admin included, are listed on the sign-in screen');
         app.use('/api/v1/demo', demoRouter());
