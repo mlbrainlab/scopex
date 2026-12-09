@@ -54,9 +54,18 @@ Lab bridge (Node service) ──────────────┘   push: 
 - **Legacy records are never exported.** The free-text `FormSubmission` reports from before Phase 2 stay read-only under "Legacy reports" and are excluded from every HL7, FHIR and file output.
 - **Released results are never edited in place.** A correction is a new version that goes through review again; the history is kept.
 - **Two-person verification** by default: whoever entered a result cannot verify it. Admins can switch this off for one-person labs, and the switch is audited.
-- **Monorepo and TypeScript arrive in Phase 3**, when shared protocol code first exists (`packages/web|api|bridge|shared`).
+- **Monorepo and TypeScript (Phase 3).** npm workspaces: `packages/shared`, `packages/api`, `packages/web`, and `packages/bridge` from Phase 4.
+  - Every new file is strict TypeScript; existing JavaScript is converted when a change touches it.
+  - Development and tests run TypeScript directly (Node type stripping, the `source` export condition).
+  - Code that runs in production from `node_modules`, such as `packages/shared`, is compiled to `dist/` by `npm run build`, because Vercel's function bundler doesn't carry `.ts` files.
 - **Synthetic data only** in fixtures, screenshots and tests.
-- **UI text lives in one place** (`src/i18n/`), so the community can add languages.
+- **UI text lives in one place** (`packages/web/src/i18n/`), so the community can add languages.
+- **Imports (Phase 3)** bring in three kinds of data:
+  - **Results for existing orders.** Each row or message is matched by accession or specimen barcode. If the file names a patient, that patient must match the order's patient. Units must match the catalogue, with no conversion. Results land as a draft or awaiting review, never released, and the importing user counts as the person who entered them.
+  - **Patients and orders in bulk.**
+  - **Historical records** from an old system. These are admin-only and released directly, marked "Imported record" with the original verifier.
+- **Historical records are not exported** by the HL7, FHIR or file interfaces unless an admin turns that on in lab settings. The switch is audited.
+- **Imports never overwrite silently.** Imports merge into a draft and never blank values the file doesn't have. A row is skipped if the report changed since the preview. A row, order or message is recorded as done only when it imported successfully, so a failed one can be retried.
 
 ## Phases
 

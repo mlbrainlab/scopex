@@ -61,7 +61,17 @@ npm run server               # API on port 4600
 npm run dev                  # web app on http://localhost:3000, proxies /api to the API
 ```
 
-Other scripts: `npm run build` (outputs to `build/`), `npm start` (serves the API and, with `SERVE_STATIC=true`, the built app), `npm test` (Vitest; the API tests start a temporary MongoDB, which downloads a `mongod` binary on first run).
+Other scripts: `npm run build` (compiles `packages/shared` and outputs the web app to `build/`), `npm start` (serves the API and, with `SERVE_STATIC=true`, the built app; run `npm run build` first), `npm test` (Vitest; the API tests start a temporary MongoDB, which downloads a `mongod` binary on first run), `npm run typecheck` (TypeScript).
+
+The repository is an npm workspace. Run every command from the repository root:
+
+| Package | What it is |
+|---|---|
+| `packages/api` | The Express API (`server/`) and its command-line scripts (`scripts/`). |
+| `packages/web` | The React app (`src/`), built with Vite. |
+| `packages/shared` | TypeScript shared by the API and the web app, such as result flagging. Development and tests read its source; `npm run build` compiles it to `dist/` for Docker and Vercel. |
+
+New code is written in strict TypeScript; existing JavaScript is converted when a change touches it.
 
 **Tech stack:** React 19, React Router, Chart.js and Vite on the front end; Node.js, Express 5, Mongoose and [better-auth](https://www.better-auth.com) on the back end.
 
