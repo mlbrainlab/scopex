@@ -17,8 +17,8 @@
   "scripts": {
     "dev": "npm run dev -w @scopex/web --",
     "server": "node --conditions=source --watch packages/api/server.js",
-    "start": "node packages/api/server.js",
-    "build": "npm run build -w @scopex/shared && npm run build -w @scopex/web",
+    "start": "node packages/api/dist/server.js",
+    "build": "npm run build -w @scopex/shared && npm run build -w @scopex/api && npm run build -w @scopex/web",
     "preview": "npm run preview -w @scopex/web --",
     "test": "vitest run",
     "typecheck": "tsc -p packages/shared && tsc -p packages/api && tsc -p packages/web",

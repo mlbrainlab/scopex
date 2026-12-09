@@ -57,7 +57,7 @@ Lab bridge (Node service) ──────────────┘   push: 
 - **Monorepo and TypeScript (Phase 3).** npm workspaces: `packages/shared`, `packages/api`, `packages/web`, and `packages/bridge` from Phase 4.
   - Every new file is strict TypeScript; existing JavaScript is converted when a change touches it.
   - Development and tests run TypeScript directly (Node type stripping, the `source` export condition).
-  - Code that runs in production from `node_modules`, such as `packages/shared`, is compiled to `dist/` by `npm run build`, because Vercel's function bundler doesn't carry `.ts` files.
+  - `npm run build` compiles `packages/shared` and `packages/api` to `dist/`, which Docker and Vercel run, because Vercel's function bundler doesn't carry `.ts` files.
 - **Synthetic data only** in fixtures, screenshots and tests.
 - **UI text lives in one place** (`packages/web/src/i18n/`), so the community can add languages.
 - **Imports (Phase 3)** bring in three kinds of data:

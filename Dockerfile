@@ -4,7 +4,8 @@
 # dist/), packages/api (the Express API) and packages/web (the React app).
 # Every stage installs from the one root package-lock.json.
 
-# 1. Build: compile packages/shared and build the web app into /app/build.
+# 1. Build: compile packages/shared and packages/api to dist/, and build the
+# web app into /app/build.
 FROM node:24-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
@@ -13,6 +14,7 @@ COPY packages/api/package.json packages/api/
 COPY packages/web/package.json packages/web/
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY packages/shared packages/shared
+COPY packages/api packages/api
 COPY packages/web packages/web
 RUN npm run build
 
@@ -25,8 +27,8 @@ COPY packages/api/package.json packages/api/
 COPY packages/web/package.json packages/web/
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
-# 3. Runtime: the API serves the built web app too. Commands run from /app,
-# e.g. `node packages/api/scripts/create-admin.js`.
+# 3. Runtime: the compiled API (packages/api/dist) serves the built web app too.
+# Commands run from /app, e.g. `npm run create-admin`.
 FROM node:24-alpine
 ENV NODE_ENV=production \
     PORT=4600 \
@@ -36,15 +38,16 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
-# shared: dist/ for the server; src/ too, for the npm run scripts (create-admin,
-# reset-2fa, audit:verify), which read it directly.
+# dist/ is what the server runs. The source is copied too: the npm run scripts
+# (create-admin, reset-2fa, audit:verify) run it directly.
 COPY packages/shared packages/shared
 COPY --from=build /app/packages/shared/dist packages/shared/dist
 COPY packages/api packages/api
+COPY --from=build /app/packages/api/dist packages/api/dist
 COPY --from=build /app/build ./build
 RUN mkdir -p /data/uploads && chown -R node:node /data
 USER node
 EXPOSE 4600
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
     CMD wget -qO- http://127.0.0.1:4600/api/v1/health >/dev/null || exit 1
-CMD ["node", "packages/api/server.js"]
+CMD ["node", "packages/api/dist/server.js"]

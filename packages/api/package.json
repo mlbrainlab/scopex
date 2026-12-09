@@ -5,9 +5,14 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
-  "main": "server/app.js",
   "exports": {
-    "./app": "./server/app.js"
+    "./app": {
+      "source": "./server/app.js",
+      "default": "./dist/server/app.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
     "@scopex/shared": "0.1.0",
