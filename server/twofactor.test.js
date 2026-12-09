@@ -35,6 +35,18 @@ describe('who must set it up', () => {
         expect((await tech.get('/api/v1/me')).body).toEqual({ twoFactorEnabled: false, twoFactorRequired: false });
     });
 
+    test('an admin who hasn’t set it up can’t manage users either', async () => {
+        const email = await newUser('admin');
+        const agent = await signIn(ctx.app, email);
+        const create = () => post(agent, '/api/auth/admin/create-user', { email: `made-${Date.now()}@lab.test`, name: 'Made', password: PASSWORD, role: 'admin' });
+        const refused = await create();
+        expect(refused.status).toBe(403);
+        expect(refused.body.code).toBe('2FA_SETUP_REQUIRED');
+        expect((await agent.get('/api/auth/admin/list-users')).status).toBe(403);
+        await enrolTwoFactor(agent);
+        expect((await create()).status).toBe(200);
+    });
+
     test('setting it up needs the password and a working code, then the API opens', async () => {
         const email = await newUser('verifier');
         const agent = await signIn(ctx.app, email);
@@ -53,9 +65,10 @@ describe('who must set it up', () => {
         expect((await agent.get('/api/v1/orders')).status).toBe(200);
         expect((await agent.get('/api/v1/me')).body).toEqual({ twoFactorEnabled: true, twoFactorRequired: false });
 
-        const rows = await AuditLog.find({ 'actor.email': email, action: /^auth\.2fa/ }).lean();
-        expect(rows.map((r) => r.action)).toEqual(['auth.2fa_enabled']);
-        expect((await rowsFor('auth.2fa_setup_failed')).length).toBeGreaterThan(0);
+        const rows = await AuditLog.find({ 'actor.email': email, action: /^auth\.2fa/ }).sort({ seq: 1 }).lean();
+        expect(rows.map((r) => r.action)).toEqual(['auth.2fa_setup_failed', 'auth.2fa_enabled']);
+        const setupFailed = await AuditLog.findOne({ action: 'auth.2fa_setup_failed', 'actor.email': email }).lean();
+        expect(setupFailed.actor.role).toBe('verifier');
     });
 });
 

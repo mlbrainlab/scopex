@@ -65,7 +65,7 @@ Every sign-in and every read or change of patient data is recorded, and each rec
 docker compose run --rm app npm run audit:verify
 ```
 
-Both show the latest record's number and fingerprint. Write them down somewhere outside Scopex now and then (a dated logbook is fine); `npm run audit:verify -- --expect <number>:<fingerprint>` later confirms that record is still there, unchanged, which catches even someone who rewrote the database.
+Both show the latest record's number and fingerprint. Write them down somewhere outside Scopex regularly, for example weekly in a dated logbook. Later, `npm run audit:verify -- --expect <number>:<fingerprint>` confirms that record is still there, unchanged, and with it every record before it: this catches even someone who rewrote the database and recomputed the chain. Records written after the one you noted are covered only once you note a later one, which is why to do it regularly.
 
 ## Trying it out: demo mode
 

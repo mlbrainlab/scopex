@@ -6,14 +6,15 @@ import { config } from './config.js';
 import { connectDb } from './db.js';
 import { audit } from './audit.js';
 import { accessControl, roleDefinitions } from './roles.js';
+import { twoFactorRequired } from './twoFactor.js';
 
 const HOUR = 60 * 60;
 
 // Where a second-factor code is checked, for sign-in or while setting it up.
 const CODE_PATHS = new Set(['/two-factor/verify-totp', '/two-factor/verify-backup-code']);
-// Whether a code request came with a signed-in session (setting up) or
-// without (signing in). Set in the before hook, read in the after hook.
-const codeRequestHadSession = new WeakMap();
+// The signed-in user behind a code request (setting up), or null (signing
+// in). Set in the before hook, read in the after hook.
+const codeRequestUser = new WeakMap();
 
 // The address a request came from, as better-auth records it for sessions.
 function ipOf(ctx) {
@@ -75,12 +76,20 @@ function createAuth(db) {
                     const session = await getSessionFromCtx(ctx).catch(() => null);
                     if (session) await audit({ actor: session.user, action: 'auth.sign_out', entity: 'session' });
                 }
+                // Managing users is closed until the admin has set up two-factor
+                // sign-in, like the rest of the API (middleware/session.js).
+                if (ctx.path.startsWith('/admin/')) {
+                    const session = await getSessionFromCtx(ctx).catch(() => null);
+                    if (session && twoFactorRequired(session.user, { demo: config.demo })) {
+                        throw new APIError('FORBIDDEN', { message: 'Set up two-factor sign-in to continue', code: '2FA_SETUP_REQUIRED' });
+                    }
+                }
                 if (CODE_PATHS.has(ctx.path)) {
                     // Lab computers are shared: a device is never trusted to skip the code.
                     if (ctx.body?.trustDevice) {
                         throw new APIError('BAD_REQUEST', { message: 'Scopex asks for a code at every sign-in; devices can’t be remembered.', code: 'TRUST_DEVICE_DISABLED' });
                     }
-                    if (ctx.request) codeRequestHadSession.set(ctx.request, Boolean(await getSessionFromCtx(ctx).catch(() => null)));
+                    if (ctx.request) codeRequestUser.set(ctx.request, (await getSessionFromCtx(ctx).catch(() => null))?.user ?? null);
                 }
             }),
             after: createAuthMiddleware(async (ctx) => {
@@ -104,10 +113,12 @@ function createAuth(db) {
                 }
                 if (CODE_PATHS.has(ctx.path)) {
                     const method = ctx.path.endsWith('backup-code') ? 'backup_code' : 'totp';
-                    const setup = ctx.request ? codeRequestHadSession.get(ctx.request) : false;
+                    const setupBy = ctx.request ? codeRequestUser.get(ctx.request) : null;
+                    const setup = Boolean(setupBy);
                     const u = returned?.user;
                     if (failed) {
-                        await audit({ action: setup ? 'auth.2fa_setup_failed' : 'auth.sign_in_failed', entity: 'session', ip, details: { step: 'code', method } });
+                        // During sign-in nobody is signed in yet, so only the address is known.
+                        await audit({ actor: setupBy ?? undefined, action: setup ? 'auth.2fa_setup_failed' : 'auth.sign_in_failed', entity: 'session', ip, details: { step: 'code', method } });
                     } else if (u) {
                         await audit({ actor: { id: u.id, email: u.email, role: u.role }, action: setup ? 'auth.2fa_enabled' : 'auth.sign_in', entity: 'session', ip, details: { method } });
                     }

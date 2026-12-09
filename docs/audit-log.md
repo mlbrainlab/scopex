@@ -93,11 +93,14 @@ Each check is itself recorded (`audit.verify`), with the outcome.
 ## What it does not protect against
 
 - **Someone with write access to the database** can change a row and recompute
-  every hash after it. The chain then checks out. Recording the latest `seq` and
-  hash outside the database, as above, is what catches this: the recorded row
-  would no longer match.
+  every hash after it. The chain then checks out. A `seq` and hash recorded
+  outside the database catch this for every row up to the recorded one: that
+  row's hash depends on all of them, so it would no longer match. Rows written
+  after the last recorded one are not protected this way, so record the latest
+  `seq` and hash regularly (for example weekly).
 - **Deleting the newest rows** leaves a shorter chain that still checks out. A
-  recorded `seq` and hash catches this too.
+  recorded `seq` and hash catch this only if a deleted row is at or before the
+  recorded one.
 - **Rows that were never written** (a failed write) are not in the chain at all.
 
 Keys that only the application holds (an HMAC instead of a plain hash, or signed
