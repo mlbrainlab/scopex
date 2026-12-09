@@ -10,6 +10,11 @@ const TONES = {
     collected: 'info',
     received: 'good',
     rejected: 'danger',
+    not_started: 'neutral',
+    draft: 'pending',
+    correcting: 'pending',
+    awaiting_review: 'info',
+    released: 'good',
 };
 
 const ICONS = {

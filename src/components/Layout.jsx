@@ -23,6 +23,7 @@ function useDismiss(open, setOpen, ref) {
 export default function Layout() {
     const { data: session } = authClient.useSession();
     const isAdmin = session?.user.role === 'admin';
+    const canVerify = isAdmin || session?.user.role === 'verifier';
     const location = useLocation();
 
     return (
@@ -41,6 +42,11 @@ export default function Layout() {
                         <NavLink to="/receive" className="nav-link">
                             {t('nav.receive')}
                         </NavLink>
+                        {canVerify && (
+                            <NavLink to="/review" className="nav-link">
+                                {t('nav.review')}
+                            </NavLink>
+                        )}
                         <NavLink to="/patients" className="nav-link">
                             {t('nav.patients')}
                         </NavLink>

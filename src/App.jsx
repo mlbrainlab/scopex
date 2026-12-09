@@ -18,6 +18,9 @@ const PatientPage = lazy(() => import('./pages/PatientPage'));
 const CataloguePage = lazy(() => import('./pages/CataloguePage'));
 const LabSettingsPage = lazy(() => import('./pages/LabSettingsPage'));
 const LabelsPage = lazy(() => import('./pages/LabelsPage'));
+const PatientReportPage = lazy(() => import('./pages/PatientReportPage'));
+const ReviewQueuePage = lazy(() => import('./pages/ReviewQueuePage'));
+const ReviewPage = lazy(() => import('./pages/ReviewPage'));
 
 const lazyPage = (Page) => (
     <Suspense fallback={<p className="muted">{t('common.loading')}</p>}>
@@ -33,6 +36,7 @@ export default function App() {
                     <Route path="login" element={<LoginPage />} />
                     <Route element={<RequireAuth />}>
                         <Route path="print/labels/:accession" element={lazyPage(LabelsPage)} />
+                        <Route path="print/report/:accession" element={lazyPage(PatientReportPage)} />
                         <Route element={<Layout />}>
                             <Route index element={<WorklistPage />} />
                             <Route path="orders/new" element={lazyPage(NewOrderPage)} />
@@ -41,6 +45,10 @@ export default function App() {
                             <Route path="patients" element={lazyPage(PatientsPage)} />
                             <Route path="patients/:id" element={lazyPage(PatientPage)} />
                             <Route path="dashboard" element={lazyPage(DashboardPage)} />
+                            <Route element={<RequireAuth roles={['verifier', 'admin']} />}>
+                                <Route path="review" element={lazyPage(ReviewQueuePage)} />
+                                <Route path="review/:accession/:code" element={lazyPage(ReviewPage)} />
+                            </Route>
                             <Route element={<RequireAuth roles={['admin']} />}>
                                 <Route path="admin/users" element={lazyPage(UsersPage)} />
                                 <Route path="admin/catalogue" element={lazyPage(CataloguePage)} />

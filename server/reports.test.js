@@ -313,7 +313,8 @@ test('audit rows name the test and version, never the values, comments or reason
     for (const a of ['report.save', 'report.submit', 'report.verify', 'report.send_back', 'report.correct', 'report.read', 'report.list']) {
         expect(actions.has(a), a).toBe(true);
     }
-    const text = JSON.stringify(rows);
+    // Only what the rows say, not their timestamps (which can contain "13.1").
+    const text = JSON.stringify(rows.map(({ action, entity, entityId, details, actor }) => ({ action, entity, entityId, details, actor })));
     for (const secret of ['13.1', '9.8', 'Check the MCV', 'Wrong sample loaded', 'Resultperson', 'Watery']) {
         expect(text).not.toContain(secret);
     }

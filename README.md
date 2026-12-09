@@ -10,10 +10,12 @@
 What works today:
 
 - Sign-in with roles (technician, verifier, admin) and an admin page for managing users; no public sign-up
-- Audit log of sign-ins, report reads and writes, uploads and downloads
-- Lab orders worklist and result entry for configurable report templates (six demo templates included)
-- File attachments stored on disk or in a private Vercel Blob store, downloaded only through the API
-- Dashboard with reports by test, reports over time, and a searchable report list
+- Test catalogue: tests with units, reference ranges by sex and age, critical limits and LOINC codes (an example catalogue is included; its values must be replaced with the lab's own validated ones)
+- Patients, orders with accession numbers, specimens with Code 128 barcode labels printed from the browser, and scan-to-receive
+- Result entry with L/H/LL/HH/A flags, review by a second person before release, and corrections as new versions that never overwrite a released one
+- Printable patient report, marked when it was corrected
+- Dashboard of tests ordered, results released and turnaround; old free-text reports stay read-only under "Legacy reports"
+- Audit log of sign-ins and of every read and write of patient data
 - Light and dark themes, responsive down to phone width
 
 ### Roadmap

@@ -155,9 +155,11 @@ describe('audit log', () => {
         expect(byAction['submission.list'].actor.role).toBe('verifier');
         expect(byAction['attachment.upload']).toBeTruthy();
         expect(byAction['attachment.download'].actor.role).toBe('admin');
-        // No result values or patient names in audit rows.
-        expect(JSON.stringify(rows)).not.toContain('Test Patient');
-        expect(JSON.stringify(rows)).not.toContain('13.1');
+        // No result values or patient names in audit rows (timestamps left
+        // out: they can contain "13.1").
+        const text = JSON.stringify(rows.map(({ action, entity, entityId, details, actor }) => ({ action, entity, entityId, details, actor })));
+        expect(text).not.toContain('Test Patient');
+        expect(text).not.toContain('13.1');
     });
 
     test('records sign-ins, failed sign-ins and admin actions', async () => {

@@ -48,3 +48,14 @@ export function printedBarcode(barcode) {
 }
 
 export const panelColor = (n) => `var(--tpl-${n >= 1 && n <= 6 ? n : 1})`;
+
+// A report's state as shown to people: a released report being corrected
+// reads "Correction in progress" until the new version is released.
+export function reportState(report) {
+    if (!report) return 'not_started';
+    if (report.status === 'draft' && report.versions.length > 1) return 'correcting';
+    return report.status;
+}
+
+export const currentVersion = (report) => report?.versions?.at(-1) ?? null;
+export const releasedVersion = (report) => [...(report?.versions ?? [])].reverse().find((v) => v.verifiedAt) ?? null;
