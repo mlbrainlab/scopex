@@ -17,6 +17,7 @@ import { patientsRouter } from './routes/patients.js';
 import { ordersRouter } from './routes/orders.js';
 import { specimensRouter } from './routes/specimens.js';
 import { reportsRouter } from './routes/reports.js';
+import { importsRouter } from './routes/imports.ts';
 import { statsRouter } from './routes/stats.js';
 import { auditRouter } from './routes/audit.js';
 import { meRouter, usersRouter } from './routes/users.js';
@@ -83,6 +84,7 @@ export function createApp({ storage = createStorage(), serveStatic = config.serv
     app.use('/api/v1/orders', ordersRouter());
     app.use('/api/v1/specimens', specimensRouter());
     app.use('/api/v1/reports', reportsRouter());
+    app.use('/api/v1/imports', importsRouter());
     app.use('/api/v1/stats', statsRouter());
     app.use('/api/v1/audit', auditRouter());
     app.use('/api/v1/me', meRouter());

@@ -51,6 +51,10 @@ export interface SaveResultsOutcome {
     notSubmitted: boolean;
     // Existing values this save overwrites with different ones.
     changes: ValueChange[];
+    // Values given where there was none before.
+    added: number;
+    // The stored values, with units, ranges and flags.
+    values: { key: string; label?: string; value?: string; comparator?: string; flag?: string; refRange?: unknown; criticalLow?: number; criticalHigh?: number }[];
 }
 
 export async function loadContext(accession: string, rawCode: string) {
@@ -136,6 +140,7 @@ export async function saveResults(input: SaveResultsInput): Promise<SaveResultsO
         .filter(([k, v]) => !blank(existing[k]) && String(existing[k]).trim() !== String(v ?? '').trim())
         .map(([k, v]) => ({ key: k, label: labels.get(k) ?? k, from: String(existing[k]), to: String(v ?? '') }));
 
+    const added = Object.entries(input.values).filter(([k, v]) => !blank(v) && blank(existing[k])).length;
     const status = submitting ? 'awaiting_review' : 'draft';
     const n = version?.n ?? 1;
     const outcome = (saved: unknown, rev: number): SaveResultsOutcome => ({
@@ -147,6 +152,8 @@ export async function saveResults(input: SaveResultsInput): Promise<SaveResultsO
         invalid: built.invalid,
         notSubmitted,
         changes,
+        added,
+        values: built.values,
     });
     if (dryRun) return outcome(report, report?.rev ?? 0);
 
