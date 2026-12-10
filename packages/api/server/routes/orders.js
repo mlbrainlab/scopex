@@ -5,6 +5,7 @@ import Order, { ORDER_STATUSES } from '../models/Order.js';
 import Patient from '../models/Patient.js';
 import Specimen from '../models/Specimen.js';
 import Report, { releasedVersion } from '../models/Report.js';
+import Attachment from '../models/Attachment.js';
 import { getSettings } from '../models/Settings.js';
 import { actorOf, requireAuth, requireRole } from '../middleware/session.js';
 import { validate } from '../middleware/errors.js';
@@ -172,6 +173,10 @@ export function ordersRouter() {
         const detail = await orderDetail(req.params.accession);
         if (!detail) return res.status(404).json({ error: 'Not found' });
         const report = printableReport(detail, await getSettings());
+        // Documents attached to the order, listed (not reproduced) on the report.
+        report.attachments = (await Attachment.find({ order: detail.order._id, 'removed.at': { $exists: false } }, { filename: 1, panelCode: 1, uploadedAt: 1 }).sort({ uploadedAt: 1 }).lean()).map(
+            (a) => ({ filename: a.filename, panelCode: a.panelCode, uploadedAt: a.uploadedAt }),
+        );
         await auditReq(req, {
             action: 'report.open',
             entity: 'order',

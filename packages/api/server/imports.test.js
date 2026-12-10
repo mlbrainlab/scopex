@@ -336,3 +336,50 @@ describe('access', () => {
         expect(panelClash.status).toBe(409);
     });
 });
+
+describe('PDF attachments on orders', () => {
+    const PDF = Buffer.from('%PDF-1.4\n% synthetic test document\n%%EOF\n');
+
+    test('anyone signed in attaches a PDF; nothing else is accepted', async () => {
+        const order = await receivedOrder();
+        const base = `/api/v1/orders/${order.order.accession}/attachments`;
+        const up = await agents.technician.post(base).field('panelCode', 'cbc').attach('file', PDF, { filename: 'referral ü.pdf', contentType: 'application/pdf' });
+        expect(up.status).toBe(201);
+        expect(up.body).toMatchObject({ filename: 'referral ü.pdf', panelCode: 'CBC', uploadedBy: { name: 'Test technician' } });
+
+        const html = await agents.technician.post(base).attach('file', Buffer.from('<script>alert(1)</script>'), { filename: 'x.pdf', contentType: 'application/pdf' });
+        expect(html.status).toBe(415);
+        expect((await agents.technician.post(base).field('panelCode', 'LIPID').attach('file', PDF, 'x.pdf')).body.code).toBe('panel_not_on_order');
+        expect((await agents.anonymous.post(base).attach('file', PDF, 'x.pdf')).status).toBe(401);
+        expect((await agents.technician.post('/api/v1/orders/000000-0000/attachments').attach('file', PDF, 'x.pdf')).status).toBe(404);
+
+        const download = await agents.verifier.get(`/api/v1/attachments/${up.body._id}`);
+        expect(download.status).toBe(200);
+        expect(download.headers['content-type']).toBe('application/pdf');
+        expect(download.headers['content-disposition']).toMatch(/^attachment;/);
+
+        const list = await agents.verifier.get(base);
+        expect(list.body.map((a) => a.filename)).toEqual(['referral ü.pdf']);
+        const report = await agents.verifier.get(`/api/v1/orders/${order.order.accession}/report`);
+        expect(report.body.attachments).toEqual([expect.objectContaining({ filename: 'referral ü.pdf', panelCode: 'CBC' })]);
+    });
+
+    test('only admins remove a document, with a reason; then only admins can open it', async () => {
+        const order = await receivedOrder();
+        const base = `/api/v1/orders/${order.order.accession}/attachments`;
+        const { body: doc } = await agents.technician.post(base).attach('file', PDF, 'wrong-patient.pdf');
+        expect((await agents.verifier.post(`${base}/${doc._id}/remove`).send({ reason: 'Wrong order' })).status).toBe(403);
+        expect((await agents.admin.post(`${base}/${doc._id}/remove`).send({})).status).toBe(400);
+        const removed = await agents.admin.post(`${base}/${doc._id}/remove`).send({ reason: 'Wrong order' });
+        expect(removed.status).toBe(200);
+        expect(removed.body.removed).toMatchObject({ reason: 'Wrong order', by: { name: 'Test admin' } });
+        expect((await agents.admin.post(`${base}/${doc._id}/remove`).send({ reason: 'again' })).status).toBe(409);
+
+        expect((await agents.technician.get(`/api/v1/attachments/${doc._id}`)).status).toBe(404);
+        expect((await agents.admin.get(`/api/v1/attachments/${doc._id}`)).status).toBe(200);
+        expect((await agents.verifier.get(`/api/v1/orders/${order.order.accession}/report`)).body.attachments).toEqual([]);
+        const audit = await AuditLog.find({ entity: 'attachment', entityId: doc._id }).lean();
+        expect(audit.map((a) => a.action)).toEqual(expect.arrayContaining(['attachment.upload', 'attachment.remove']));
+        expect(JSON.stringify(audit)).not.toMatch(/Wrong order/);
+    });
+});
