@@ -62,6 +62,4 @@ export async function readImportFile(file) {
     return { name: file.name, size: file.size, sha256: await sha256(buffer), sheets };
 }
 
-// A date cell as YYYY-MM-DD. Spreadsheet dates are read as midnight UTC, so
-// UTC parts give the day the cell shows in every timezone.
-export const isoDay = (d) => `${String(d.getUTCFullYear()).padStart(4, '0')}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+export { isoDay } from '@scopex/shared/mapping';
