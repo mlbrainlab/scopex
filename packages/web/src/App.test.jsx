@@ -59,6 +59,7 @@ vi.mock('./lib/api', async (importOriginal) => {
         fetchPatients: vi.fn(),
         fetchPatient: vi.fn(),
         fetchSettings: vi.fn(),
+        saveSettings: vi.fn(),
         receiveByBarcode: vi.fn(),
         markLabelsPrinted: vi.fn(),
         fetchMe: vi.fn(),
@@ -373,4 +374,27 @@ test('the audit log check shows the result and the latest record', async () => {
     expect(await screen.findByText('2 problems found.')).toBeInTheDocument();
     expect(screen.getByText('Record 7 was changed after it was written.')).toBeInTheDocument();
     expect(screen.getByText('Record numbers 9–9 are missing.')).toBeInTheDocument();
+});
+
+test('saving lab settings keeps the export switch as it was', async () => {
+    auth.session = user('admin');
+    api.fetchSettings.mockResolvedValue({ ...settings, exportHistorical: true });
+    api.saveSettings.mockImplementation(async (body) => ({ ...settings, ...body }));
+    renderAt('/admin/settings');
+    expect(await screen.findByRole('checkbox', { name: /send imported records to other systems/i })).toBeChecked();
+    fireEvent.change(screen.getByLabelText(/lab name/i), { target: { value: 'Renamed Lab' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ labName: 'Renamed Lab', exportHistorical: true })));
+});
+
+test('worklist rows from an earlier system are marked, and shown only when asked for', async () => {
+    auth.session = user('technician');
+    api.fetchOrders.mockImplementation(async (params) =>
+        params.historical === '1' ? [{ ...detail.order, accession: '190305-0001', source: 'historical', status: 'completed', patient, specimens: { total: 1, received: 1, rejected: 0 } }] : [],
+    );
+    renderAt('/');
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Show imported' }));
+    expect(await screen.findByText('190305-0001')).toBeInTheDocument();
+    expect(screen.getByText('Imported')).toBeInTheDocument();
+    expect(api.fetchOrders).toHaveBeenLastCalledWith(expect.objectContaining({ historical: '1' }));
 });

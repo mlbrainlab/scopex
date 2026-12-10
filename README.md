@@ -15,6 +15,8 @@ What works today:
 - Result entry with L/H/LL/HH/A flags, review by a second person before release, and corrections as new versions that never overwrite a released one
 - Printable patient report, marked when it was corrected
 - Import from CSV or Excel: results for existing orders (matched by accession or barcode, merged into drafts) and new patients with orders in bulk, with a preview of every row before anything changes and a history of past imports ([sample files](docs/samples/))
+- Import HL7 v2 result files (ORU^R01): each message is matched to its order and patient, and a message already imported is never imported twice
+- Import historical records from an earlier system (admins): released as they were, marked "Imported record" on screen and in print, kept out of the dashboard, and not sent to other systems unless the lab turns that on
 - PDF attachments on orders, such as referrals or an outside lab's report, listed on the patient report
 - Dashboard of tests ordered, results released and turnaround; old free-text reports stay read-only under "Legacy reports"
 - Two-factor sign-in (authenticator app plus backup codes), required for verifiers and admins

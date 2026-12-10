@@ -122,7 +122,7 @@ function Overview() {
                 </label>
                 {stats && (
                     <span className="muted small">
-                        {t('dashboard.range', { from: formatDay(stats.from), to: formatDay(stats.to), tz: stats.timezone })}
+                        {t('dashboard.range', { from: formatDay(stats.from), to: formatDay(stats.to), tz: stats.timezone })} · {t('dashboard.historicalExcluded')}
                     </span>
                 )}
                 <button type="button" className="btn btn-ghost toolbar-end" onClick={load} disabled={loading}>

@@ -39,6 +39,7 @@ export default function LabSettingsPage() {
                 reportFooter: form.reportFooter,
                 timezone: form.timezone,
                 twoPersonVerification: form.twoPersonVerification,
+                exportHistorical: Boolean(form.exportHistorical),
                 containerTypes: [...new Set(form.containerTypes.split('\n').map((s) => s.trim()).filter(Boolean))],
                 label: {
                     widthMm: Number(form.label.widthMm),
@@ -103,6 +104,15 @@ export default function LabSettingsPage() {
                         <span>
                             <strong>{t('settings.twoPerson')}</strong>
                             <span className="muted small block">{t('settings.twoPersonHelp')}</span>
+                        </span>
+                    </label>
+
+                    <h3 className="section-title">{t('settings.imported')}</h3>
+                    <label className="check-line">
+                        <input type="checkbox" checked={Boolean(form.exportHistorical)} onChange={set('exportHistorical')} />
+                        <span>
+                            <strong>{t('settings.exportHistorical')}</strong>
+                            <span className="muted small block">{t('settings.exportHistoricalHelp')}</span>
                         </span>
                     </label>
                 </section>

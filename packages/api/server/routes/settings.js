@@ -14,6 +14,7 @@ const updateSchema = z
         reportFooter: z.string().trim().max(500),
         timezone: z.string().refine(isValidTimeZone, 'Unknown timezone'),
         twoPersonVerification: z.boolean(),
+        exportHistorical: z.boolean(),
         containerTypes: z
             .array(z.string().trim().min(1).max(60))
             .min(1)
@@ -51,6 +52,9 @@ export function settingsRouter() {
         const details = { fields: Object.keys(changes) };
         if ('twoPersonVerification' in changes && changes.twoPersonVerification !== before.twoPersonVerification) {
             details.twoPersonVerification = changes.twoPersonVerification;
+        }
+        if ('exportHistorical' in changes && changes.exportHistorical !== before.exportHistorical) {
+            details.exportHistorical = changes.exportHistorical;
         }
         await auditReq(req, { action: 'settings.update', entity: 'settings', entityId: 'lab', details });
         res.json(after);

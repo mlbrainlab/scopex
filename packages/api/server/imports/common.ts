@@ -66,6 +66,7 @@ const SKIPS = new Set([
     'duplicate_external_id',
     'possible_duplicate',
     'already_done',
+    'duplicate_message',
 ]);
 
 export function refused(rows: number[], err: unknown, dryRun: boolean, extra: Partial<ItemOutcome> = {}): ItemOutcome {

@@ -4,7 +4,7 @@ Vercel is an optional way to host the web app and API. The database runs on Mong
 
 Limits to know about:
 
-- Uploads pass through a Vercel function, so attachments are limited to about **4.5 MB** each, whatever `MAX_UPLOAD_MB` says. Imports are not affected: the browser reads the file and sends its rows in small parts.
+- Uploads pass through a Vercel function, so attachments are limited to about **4.5 MB** each, whatever `MAX_UPLOAD_MB` says. Results and order imports are not affected: the browser reads the file and sends its rows in small parts. Historical record files are the exception: the file itself is uploaded and kept, so split one over the limit into several files.
 - Patient data leaves your premises. Pick Vercel and Atlas regions that meet your data-protection rules.
 
 ## 1. Database

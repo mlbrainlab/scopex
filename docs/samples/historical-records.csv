@@ -1,0 +1,6 @@
+Old order ID,MRN,Surname,First name,Date of birth,Sex,Collected,Released,Verified by,Test,LOINC,Result,Units,Reference range,Flag
+OLD-2019-0001,000201,Formerly,Fay,1979-06-15,F,2019-03-05,2019-03-06,Dr Earlier,CBC,718-7,11.2,g/dL,12-15.5,L
+OLD-2019-0001,000201,Formerly,Fay,1979-06-15,F,2019-03-05,2019-03-06,Dr Earlier,CBC,777-3,450,×10⁹/L,,
+OLD-2019-0001,000201,Formerly,Fay,1979-06-15,F,2019-03-05,2019-03-06,Dr Earlier,CBC,4544-3,36,%,,
+OLD-2019-0002,000202,Previously,Gus,1962-01-30,M,2019-04-11,,,CBC,718-7,14.8,g/dL,,
+OLD-2019-0003,000203,Bygone,Hal,1955-09-09,M,2999-01-01,,,CBC,718-7,14.0,g/dL,,

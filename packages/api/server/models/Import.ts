@@ -1,6 +1,8 @@
 import mongoose from 'mongoose';
 
-export const IMPORT_KINDS = ['results', 'orders'] as const;
+// results and orders: CSV or Excel; hl7: HL7 v2 result messages;
+// historical: released records from an earlier system (admins only).
+export const IMPORT_KINDS = ['results', 'orders', 'hl7', 'historical'] as const;
 export type ImportKind = (typeof IMPORT_KINDS)[number];
 export const ROW_STATUSES = ['imported', 'skipped', 'failed'] as const;
 
@@ -31,6 +33,19 @@ const ImportBatchSchema = new mongoose.Schema(
         counts: { _id: false, imported: Number, skipped: Number, failed: Number },
         createdBy: actor,
         finishedAt: Date,
+        // Historical records: the stored source file (hashed by the server)
+        // and how to read it, so the server builds the items itself.
+        attachment: { type: mongoose.Schema.Types.ObjectId, ref: 'Attachment' },
+        hashFrom: { type: String, enum: ['browser', 'server'], default: 'browser' },
+        source: {
+            _id: false,
+            sheet: Number,
+            headerRow: Number,
+            layout: { type: String, enum: ['wide', 'long'] },
+            mapping: [String],
+            panel: String,
+        },
+        itemCount: Number,
     },
     { timestamps: true, versionKey: false },
 );

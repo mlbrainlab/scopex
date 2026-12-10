@@ -63,8 +63,9 @@ Lab bridge (Node service) ──────────────┘   push: 
 - **Imports (Phase 3)** bring in three kinds of data:
   - **Results for existing orders.** Each row or message is matched by accession or specimen barcode. If the file names a patient, that patient must match the order's patient. Units must match the catalogue, with no conversion. Results land as a draft or awaiting review, never released, and the importing user counts as the person who entered them.
   - **Patients and orders in bulk.**
-  - **Historical records** from an old system. These are admin-only and released directly, marked "Imported record" with the original verifier.
-- **Historical records are not exported** by the HL7, FHIR or file interfaces unless an admin turns that on in lab settings. The switch is audited.
+  - **Historical records** from an old system. These are admin-only and released directly, marked "Imported record" with the original verifier. The source file is kept with a hash the server worked out, dates are the collection day at noon in the lab's timezone, and a flag the file didn't give is worked out and marked as such. They are left out of the dashboard and hidden from the worklist unless asked for.
+- **Historical records are not exported** by the HL7, FHIR or file interfaces unless an admin turns that on in lab settings (`exportHistorical`, off by default). The switch is audited. Every Phase 5 and 6 output must check it: an order with `source: 'historical'` goes out only when it is on.
+- **HL7 messages are recorded once.** A `Message` is keyed by sender (MSH-3 and MSH-4), control ID (MSH-10) and send time (MSH-7). A replay is skipped; the same key with a different body is refused for someone to look at. Phase 5's MLLP listener uses the same model.
 - **Imports never overwrite silently.** Imports merge into a draft and never blank values the file doesn't have. A row is skipped if the report changed since the preview. A row, order or message is recorded as done only when it imported successfully, so a failed one can be retried.
 
 ## Phases
@@ -74,7 +75,7 @@ Lab bridge (Node service) ──────────────┘   push: 
 | 0 Open-source groundwork | License, docs, environment hygiene, CI | Done |
 | 1 Foundation | Login, roles, audit log, storage adapter, single API, Docker Compose | Done |
 | 2 Core LIS | 2a: catalogue, patients, orders, specimen barcodes and browser label printing. 2b: result entry, review → verify → release, corrections, printable patient report. 2c: two-factor sign-in, tamper-evident audit log | Done |
-| 3 Imports + monorepo | 3a: workspaces and TypeScript with a `shared` package. 3b: CSV/XLSX mapping wizard for results and bulk orders, PDF attachments. 3c: HL7 file import, historical records | 3a and 3b done |
+| 3 Imports + monorepo | 3a: workspaces and TypeScript with a `shared` package. 3b: CSV/XLSX mapping wizard for results and bulk orders, PDF attachments. 3c: HL7 file import, historical records | Done |
 | 4 Bridge + analyzers | Bridge service (also a Compose service), ASTM/HL7 drivers, simulator, ZPL label printing, instruments and message-log pages | |
 | 5 EMR interface | ORM/OML in, ORU^R01 out with ACK, retry and dead-letter handling; file/SFTP export; resend | |
 | 6 FHIR R4 | Patient, ServiceRequest, DiagnosticReport and Observation read and search; SMART backend auth | |

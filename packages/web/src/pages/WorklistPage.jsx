@@ -19,6 +19,7 @@ export default function WorklistPage() {
     const navigate = useNavigate();
     const [filter, setFilter] = useState('open');
     const [query, setQuery] = useState('');
+    const [showImported, setShowImported] = useState(false);
     const [state, setState] = useState({ loading: true, orders: [], error: false });
 
     useEffect(() => {
@@ -28,6 +29,7 @@ export default function WorklistPage() {
                 const params = {};
                 if (FILTERS[filter]) params.status = FILTERS[filter];
                 if (query.trim()) params.q = query.trim();
+                if (showImported) params.historical = '1';
                 fetchOrders(params)
                     .then((orders) => live && setState({ loading: false, orders, error: false }))
                     .catch(() => live && setState({ loading: false, orders: [], error: true }));
@@ -38,7 +40,7 @@ export default function WorklistPage() {
             live = false;
             clearTimeout(timer);
         };
-    }, [filter, query]);
+    }, [filter, query, showImported]);
 
     const { loading, orders, error } = state;
 
@@ -74,6 +76,10 @@ export default function WorklistPage() {
                         </option>
                     ))}
                 </select>
+                <label className="check-line small">
+                    <input type="checkbox" checked={showImported} onChange={(e) => setShowImported(e.target.checked)} />
+                    {t('worklist.showImported')}
+                </label>
             </div>
 
             {error && (
@@ -122,6 +128,7 @@ export default function WorklistPage() {
                                     <td className="cell-meta">
                                         <span className="mono">{o.accession}</span>
                                         {o.priority === 'urgent' && <span className="urgent">{t('order.urgent')}</span>}
+                                        {o.source === 'historical' && <span className="status status-neutral">{t('order.imported')}</span>}
                                     </td>
                                     <td className="cell-secondary">
                                         <div className="tag-list">

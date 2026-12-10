@@ -20,6 +20,9 @@ const ValueSchema = new mongoose.Schema(
         criticalLow: Number,
         criticalHigh: Number,
         flag: String,
+        // Historical records: the flag wasn't in the file and was worked out
+        // at import, from the file's range or the catalogue of the day.
+        flagComputed: Boolean,
     },
     { _id: false },
 );

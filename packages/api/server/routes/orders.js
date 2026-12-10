@@ -13,6 +13,7 @@ import { auditReq } from '../audit.js';
 import { ROLES } from '../roles.js';
 import { createOrder } from '../orders/create.ts';
 import { Problem, handle } from '../problem.ts';
+import { ImportBatch } from '../models/Import.ts';
 import { buildPatient, patientSchema, publicPatient } from './patients.js';
 
 const objectId = z.string().refine((v) => mongoose.isValidObjectId(v), 'Invalid id');
@@ -37,6 +38,9 @@ const listQuery = z.object({
     q: z.string().trim().max(100).optional(),
     from: z.iso.date().optional(),
     to: z.iso.date().optional(),
+    // Completed records imported from an earlier system are left out unless
+    // asked for; asked for, they are listed whatever the status filter says.
+    historical: z.enum(['0', '1']).default('0'),
 });
 
 const cancelSchema = z.object({ reason: z.string().trim().min(1).max(300) });
@@ -52,7 +56,13 @@ export async function orderDetail(accession) {
         Specimen.find({ order: order._id }).sort({ index: 1 }).lean(),
         Report.find({ order: order._id }).lean(),
     ]);
-    return { order, patient: publicPatient(patient), specimens, reports };
+    const detail = { order, patient: publicPatient(patient), specimens, reports };
+    // A record from an earlier system says where it came from.
+    if (order.source === 'historical') {
+        const batch = order.importBatch ? await ImportBatch.findById(order.importBatch, { fileName: 1, createdAt: 1, createdBy: 1 }).lean() : null;
+        detail.imported = { externalId: order.externalId, fileName: batch?.fileName, importedAt: batch?.createdAt, importedBy: batch?.createdBy?.name };
+    }
+    return detail;
 }
 
 // What the printed patient report shows: released versions only. While a
@@ -76,22 +86,25 @@ function printableReport(detail, settings) {
                 verifiedBy: version.verifiedBy,
                 verifiedAt: version.verifiedAt,
                 correctionReason: version.correctionReason,
+                source: version.source?.kind,
             },
             corrected: Boolean(version && version.n > 1),
             originalReleasedAt: version && version.n > 1 ? firstRelease?.verifiedAt : undefined,
         };
     });
     const lab = { labName: settings.labName, address: settings.address, phone: settings.phone, reportFooter: settings.reportFooter };
-    return { lab, order, patient, tests };
+    return { lab, order, patient, tests, ...(detail.imported ? { imported: detail.imported } : {}) };
 }
 
 export function ordersRouter() {
     const router = Router();
 
     router.get('/', requireAuth, validate(listQuery, 'query'), async (req, res) => {
-        const { status, q, from, to } = req.valid.query;
+        const { status, q, from, to, historical } = req.valid.query;
         const filter = {};
-        if (status.length) filter.status = { $in: status };
+        const all = [];
+        if (status.length) all.push(historical === '1' ? { $or: [{ status: { $in: status } }, { source: 'historical' }] } : { status: { $in: status } });
+        if (historical !== '1') all.push({ $nor: [{ source: 'historical', status: 'completed' }] });
         if (from || to) {
             filter.createdAt = {};
             if (from) filter.createdAt.$gte = new Date(`${from}T00:00:00`);
@@ -101,8 +114,9 @@ export function ordersRouter() {
             const ids = await Patient.find({ $or: [{ mrn: q }, { search: { $regex: escapeRegex(q.toLowerCase()) } }] }, { _id: 1 })
                 .limit(500)
                 .lean();
-            filter.$or = [{ accession: { $regex: escapeRegex(q) } }, { patient: { $in: ids.map((p) => p._id) } }];
+            all.push({ $or: [{ accession: { $regex: escapeRegex(q) } }, { patient: { $in: ids.map((p) => p._id) } }] });
         }
+        if (all.length) filter.$and = all;
         const orders = await Order.find(filter).sort({ createdAt: -1 }).limit(500).lean();
         const orderIds = orders.map((o) => o._id);
         const [patients, specimens] = await Promise.all([

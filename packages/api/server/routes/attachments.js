@@ -46,6 +46,8 @@ export function attachmentsRouter({ storage }) {
         if (!attachment || attachment.driver !== storage.name) return res.status(404).json({ error: 'Not found' });
         // A removed document stays in storage for admins only.
         if (attachment.removed?.at && req.user.role !== 'admin') return res.status(404).json({ error: 'Not found' });
+        // An import's source file holds many patients' records: admins only.
+        if (attachment.importBatch && req.user.role !== 'admin') return res.status(404).json({ error: 'Not found' });
         const stream = await storage.get(attachment.key);
         if (!stream) return res.status(404).json({ error: 'File is missing from storage' });
 

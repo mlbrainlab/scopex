@@ -35,6 +35,10 @@ const SettingsSchema = new mongoose.Schema(
         reportFooter: { type: String, default: '' },
         timezone: { type: String, default: defaultTimezone },
         twoPersonVerification: { type: Boolean, default: true },
+        // Whether records imported from an earlier system go out through the
+        // HL7, FHIR and file interfaces (Phases 5-6). Off: they are shown in
+        // Scopex only. Every change is audited.
+        exportHistorical: { type: Boolean, default: false },
         containerTypes: { type: [String], default: () => [...DEFAULT_CONTAINER_TYPES] },
         label: {
             widthMm: { type: Number, default: 50 },

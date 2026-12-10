@@ -24,7 +24,9 @@
     "mongodb": "^7.9.1",
     "mongoose": "^9.13.3",
     "multer": "^2.5.0",
+    "papaparse": "^5.7.1",
     "pino": "^10.4.0",
+    "read-excel-file": "^9.3.25",
     "zod": "^4.6.7"
   }
 }
