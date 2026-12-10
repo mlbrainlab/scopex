@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { t } from '../i18n';
-import { fetchImport, fetchImports } from '../lib/api';
+import { attachmentUrl, fetchImport, fetchImports } from '../lib/api';
+import { authClient } from '../lib/auth';
 import { formatDateTime } from '../lib/lis';
 
 const STATUS_CLASS = { imported: 'status-good', skipped: 'status-neutral', failed: 'status-danger' };
@@ -68,6 +69,8 @@ function ImportList() {
 }
 
 function ImportDetail({ id }) {
+    const { data: session } = authClient.useSession();
+    const isAdmin = session?.user.role === 'admin';
     const [data, setData] = useState(null);
     const [error, setError] = useState(false);
     useEffect(() => {
@@ -105,6 +108,17 @@ function ImportDetail({ id }) {
                         <div>
                             <dt>{t('import.fileHash')}</dt>
                             <dd className="audit-hash hash-text">{batch.fileSha256}</dd>
+                            <dd className="muted small">{t(batch.hashFrom === 'server' ? 'import.hashFrom.server' : 'import.hashFrom.browser')}</dd>
+                        </div>
+                    )}
+                    {batch.attachment && isAdmin && (
+                        <div>
+                            <dt>{t('import.sourceFile')}</dt>
+                            <dd>
+                                <a className="text-link" href={attachmentUrl(batch.attachment)}>
+                                    {batch.fileName}
+                                </a>
+                            </dd>
                         </div>
                     )}
                 </dl>

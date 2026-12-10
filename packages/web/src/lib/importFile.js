@@ -17,7 +17,7 @@ const TEXT = /\.(csv|tsv|txt)$/i;
 
 // UTF-8 if it is valid UTF-8 (a byte-order mark is dropped), else the
 // Windows encoding older spreadsheet programs write.
-function decode(buffer) {
+export function decode(buffer) {
     try {
         return new TextDecoder('utf-8', { fatal: true }).decode(buffer);
     } catch {

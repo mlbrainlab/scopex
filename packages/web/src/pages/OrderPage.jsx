@@ -46,7 +46,7 @@ export default function OrderPage() {
     }
     if (!detail) return <p className="muted">{t('common.loading')}</p>;
 
-    const { order, patient, specimens, reports = [] } = detail;
+    const { order, patient, specimens, reports = [], imported } = detail;
     const cancelled = order.status === 'cancelled';
     const anyReleased = reports.some((r) => releasedVersion(r));
 
@@ -129,6 +129,14 @@ export default function OrderPage() {
             {cancelled && (
                 <div className="banner banner-neutral" role="status">
                     {t('order.cancelledBanner', { name: order.cancelledBy?.name ?? '—', when: formatDateTime(order.cancelledAt), reason: order.cancelReason })}
+                </div>
+            )}
+
+            {imported && (
+                <div className="banner banner-neutral" role="note">
+                    <p>
+                        <strong>{t('order.importedRecord')}</strong> {t('order.importedDetail', { id: imported.externalId, file: imported.fileName ?? '—', when: formatDateTime(imported.importedAt), name: imported.importedBy ?? '—' })}
+                    </p>
                 </div>
             )}
 

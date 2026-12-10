@@ -21,7 +21,7 @@ export default function PatientReportPage() {
     if (error) return <p className="labels-toolbar">{t('order.loadError')}</p>;
     if (!data) return <p className="labels-toolbar muted">{t('common.loading')}</p>;
 
-    const { lab, order, patient, tests, attachments = [] } = data;
+    const { lab, order, patient, tests, attachments = [], imported } = data;
     const released = tests.filter((x) => x.released);
     const pending = tests.filter((x) => !x.released);
     const collected = tests.map((x) => x.specimen?.collectedAt).filter(Boolean).sort()[0];
@@ -98,6 +98,12 @@ export default function PatientReportPage() {
                     </dl>
                 </section>
 
+                {imported && (
+                    <div className="report-corrected" role="note">
+                        <strong>{t('order.importedRecord')}</strong> {t('report.importedDetail', { id: imported.externalId })}
+                    </div>
+                )}
+
                 {released.map(({ panel, version, corrected, originalReleasedAt }) => (
                     <section key={panel.code} className="report-test">
                         <h2>{panel.name}</h2>
@@ -122,7 +128,10 @@ export default function PatientReportPage() {
                                     <tr key={v.key} className={v.flag && v.flag !== 'N' ? 'report-flagged' : undefined}>
                                         <td>{v.label ?? v.key}</td>
                                         <td className={v.type === 'longtext' ? 'report-long' : 'report-value'}>{v.value}</td>
-                                        <td className="report-flag">{v.flag && v.flag !== 'N' ? v.flag : ''}</td>
+                                        <td className="report-flag">
+                                            {v.flag && v.flag !== 'N' ? v.flag : ''}
+                                            {v.flag && v.flag !== 'N' && v.flagComputed ? '*' : ''}
+                                        </td>
                                         <td>{v.unit ?? ''}</td>
                                         <td>{rangeText(v.refRange)}</td>
                                     </tr>
@@ -170,6 +179,7 @@ export default function PatientReportPage() {
 
                 <footer className="report-footer">
                     <p className="report-legend">{t('report.legend')}</p>
+                    {released.some(({ version }) => version.values.some((v) => v.flagComputed && v.flag && v.flag !== 'N')) && <p className="report-legend">{t('report.flagComputed')}</p>}
                     {lab.reportFooter && <p>{lab.reportFooter}</p>}
                     <p>{t('report.printedBy', { when: formatFullDateTime(new Date()) })}</p>
                 </footer>

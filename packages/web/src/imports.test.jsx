@@ -22,6 +22,9 @@ vi.mock('./lib/api', async (importOriginal) => {
         previewImport: vi.fn(),
         commitImport: vi.fn(),
         finishImport: vi.fn(),
+        uploadHistorical: vi.fn(),
+        previewImportRange: vi.fn(),
+        commitImportRange: vi.fn(),
     });
     return { ...real, ...api };
 });
@@ -152,6 +155,67 @@ describe('wizard', () => {
                 options: { layout: 'wide', dateFormat: 'YYYY-MM-DD' },
             }),
         );
+    });
+});
+
+describe('HL7 and historical kinds', () => {
+    const admin = { user: { id: 'u-admin', name: 'Test admin', email: 'admin@lab.test', role: 'admin', twoFactorEnabled: true } };
+    beforeEach(() => {
+        for (const fn of Object.values(api)) fn.mockReset();
+        api.fetchPanels.mockResolvedValue([cbc]);
+        api.fetchImportMappings.mockResolvedValue([]);
+    });
+
+    test('historical records are offered to admins only', async () => {
+        auth.session = { user: { id: 'u-technician', name: 'Test technician', email: 'technician@lab.test', role: 'technician' } };
+        window.history.pushState({}, '', '/imports');
+        const { unmount } = render(<App />);
+        expect(await screen.findByRole('radio', { name: /HL7 result messages/ })).toBeInTheDocument();
+        expect(screen.queryByRole('radio', { name: /Historical records/ })).not.toBeInTheDocument();
+        unmount();
+        auth.session = admin;
+        render(<App />);
+        expect(await screen.findByRole('radio', { name: /Historical records/ })).toBeInTheDocument();
+    });
+
+    test('an HL7 file is split into messages and each is sent as it is', async () => {
+        auth.session = { user: { id: 'u-technician', name: 'Test technician', email: 'technician@lab.test', role: 'technician' } };
+        api.startImport.mockResolvedValue({ batch: { _id: 'b2' }, previous: null });
+        api.previewImport.mockImplementation(async (_id, items) => ({ items: items.map((i) => ({ rows: i.rows, status: 'ready', accession: '261208-0001' })) }));
+        const msg = (id) => `MSH|^~\\&|LAB|A|SCOPEX|B|20261208101500||ORU^R01|${id}|P|2.5.1\rPID|1||000123||Testperson^Ada\rOBR|1|261208-0001||CBC\rOBX|1|NM|HGB||13.1|g/dL|||||F\r`;
+        window.history.pushState({}, '', '/imports');
+        render(<App />);
+        fireEvent.click(await screen.findByRole('radio', { name: /HL7 result messages/ }));
+        fireEvent.change(screen.getByLabelText('File'), { target: { files: [new File([msg('M1') + '\n' + msg('M2')], 'run.hl7')] } });
+        expect(await screen.findByText('2 messages')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+        expect(await screen.findByText('2 ready · 0 to check · 0 to skip · 0 with problems')).toBeInTheDocument();
+        expect(api.startImport).toHaveBeenCalledWith(expect.objectContaining({ kind: 'hl7', fileName: 'run.hl7', rowCount: 2 }));
+        const sent = api.previewImport.mock.calls[0][1];
+        expect(sent.map((i) => i.rows)).toEqual([[1], [2]]);
+        expect(sent[1].message).toContain('|M2|');
+        expect(screen.getByText(/M1 · Testperson, Ada/)).toBeInTheDocument();
+    });
+
+    test('historical files go to the server, which says how many records it found', async () => {
+        auth.session = admin;
+        api.uploadHistorical.mockResolvedValue({ batch: { _id: 'b3' }, previous: null, items: 2, refused: [] });
+        api.previewImportRange.mockImplementation(async (_id, range) => ({ items: Array.from({ length: range.count }, (_, i) => ({ rows: [i + 2], status: 'ready' })) }));
+        window.history.pushState({}, '', '/imports');
+        render(<App />);
+        fireEvent.click(await screen.findByRole('radio', { name: /Historical records/ }));
+        const csv = 'Old order ID,MRN,Surname,Collected,Test,Code,Result\nOLD-1,000301,Formerly,2019-03-05,CBC,HGB,11.2\nOLD-2,000302,Formerly,2019-03-05,CBC,HGB,14\n';
+        const file = csvFile(csv, 'old.csv');
+        fireEvent.change(screen.getByLabelText('File'), { target: { files: [file] } });
+        const table = await screen.findByRole('table');
+        await waitFor(() => expect(within(table).getByRole('combobox', { name: 'Import column Old order ID as' })).toHaveValue('externalId'));
+        expect(within(table).getByRole('combobox', { name: 'Import column Collected as' })).toHaveValue('collected');
+        expect(screen.getByText(/released without review/)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+        expect(await screen.findByText('2 ready · 0 to check · 0 to skip · 0 with problems')).toBeInTheDocument();
+        expect(api.uploadHistorical).toHaveBeenCalledWith(file, expect.objectContaining({ columns: ['Old order ID', 'MRN', 'Surname', 'Collected', 'Test', 'Code', 'Result'], layout: 'long', sheet: 0, headerRow: 1 }));
+        expect(api.previewImportRange).toHaveBeenCalledWith('b3', { start: 0, count: 2 });
+        expect(api.startImport).not.toHaveBeenCalled();
     });
 });
 

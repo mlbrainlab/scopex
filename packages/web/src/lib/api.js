@@ -65,6 +65,16 @@ export const fetchStats = (params) => http.get('/stats', { params }).then((r) =>
 export const startImport = (body) => http.post('/imports', body).then((r) => r.data);
 export const previewImport = (id, items) => http.post(`/imports/${encodeURIComponent(id)}/preview`, { items }).then((r) => r.data);
 export const commitImport = (id, items) => http.post(`/imports/${encodeURIComponent(id)}/commit`, { items }).then((r) => r.data);
+// Historical records: the file goes up with its mapping; the server reads
+// it and the preview and import then name ranges of its items.
+export function uploadHistorical(file, meta) {
+    const form = new FormData();
+    form.append('meta', JSON.stringify(meta));
+    form.append('file', file);
+    return http.post('/imports/historical', form).then((r) => r.data);
+}
+export const previewImportRange = (id, range) => http.post(`/imports/${encodeURIComponent(id)}/preview`, range).then((r) => r.data);
+export const commitImportRange = (id, range) => http.post(`/imports/${encodeURIComponent(id)}/commit`, range).then((r) => r.data);
 export const finishImport = (id) => http.post(`/imports/${encodeURIComponent(id)}/finish`).then((r) => r.data);
 export const fetchImports = () => http.get('/imports').then((r) => r.data);
 export const fetchImport = (id) => http.get(`/imports/${encodeURIComponent(id)}`).then((r) => r.data);

@@ -26,6 +26,12 @@ export default function ResultsTable({ values, previous }) {
                             <td className={v.type === 'longtext' ? 'result-long' : 'result-value'}>
                                 <span className={v.flag && v.flag !== 'N' ? 'strong' : undefined}>{v.value}</span>
                                 {v.unit && <span className="muted"> {v.unit}</span>} <FlagBadge flag={v.flag} />
+                                {v.flagComputed && v.flag && v.flag !== 'N' && (
+                                    <span className="muted small" title={t('results.flagComputed')}>
+                                        {' '}
+                                        *<span className="visually-hidden">{t('results.flagComputed')}</span>
+                                    </span>
+                                )}
                             </td>
                             <td className="hide-phone muted">{rangeText(v.refRange) || '—'}</td>
                             {previous && (

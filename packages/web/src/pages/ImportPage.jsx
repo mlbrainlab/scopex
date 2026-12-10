@@ -3,14 +3,16 @@ import { Link } from 'react-router';
 import { DATE_FORMATS } from '@scopex/shared/cells';
 import { t } from '../i18n';
 import { authClient } from '../lib/auth';
-import { commitImport, errorMessage, fetchImportMappings, fetchPanels, finishImport, previewImport, saveImportMapping, startImport } from '../lib/api';
+import { commitImport, commitImportRange, errorMessage, fetchImportMappings, fetchPanels, finishImport, previewImport, previewImportRange, saveImportMapping, startImport, uploadHistorical } from '../lib/api';
 import { ImportFileError, readImportFile } from '../lib/importFile';
+import { MAX_MESSAGE, messageChunks, readHl7File } from '../lib/hl7File';
 import { FIELDS, LONG_ONLY, MAX_ROWS, applySaved, buildItems, chunks, columnNames, dataRows, guessMapping, mappingProblems, problemCsv } from '../lib/importMapping';
 import { formatDateTime } from '../lib/lis';
 import { useToast } from '../components/Toast';
 
-const KINDS = ['results', 'orders'];
 const SHOWN = 300;
+// Kinds whose rows are mapped from columns; hl7 files are messages.
+const TABULAR = ['results', 'orders', 'historical'];
 
 // The status chip for an item's outcome.
 const STATUS_CLASS = { ready: 'status-good', imported: 'status-good', warning: 'status-pending', skip: 'status-neutral', skipped: 'status-neutral', error: 'status-danger', failed: 'status-danger' };
@@ -19,6 +21,8 @@ const STATUS_CLASS = { ready: 'status-good', imported: 'status-good', warning: '
 function describe(o) {
     if (o.code === 'too_long') return t('import.tooLong', { field: t(`import.field.${o.field}`) });
     if (o.code === 'group_too_big') return t('import.groupTooBig');
+    if (o.code === 'group_differs') return t('import.groupDiffers');
+    if (o.code === 'message_too_big') return t('import.messageTooBig');
     return [o.message, ...(o.warnings ?? []).map((w) => w.message)].filter(Boolean).join(' · ');
 }
 
@@ -27,6 +31,7 @@ export default function ImportPage() {
     const notify = useToast();
     const { data: session } = authClient.useSession();
     const isAdmin = session?.user.role === 'admin';
+    const kinds = ['results', 'orders', 'hl7', ...(isAdmin ? ['historical'] : [])];
     const [kind, setKind] = useState('results');
     const [file, setFile] = useState(null); // { name, size, sha256, sheets }
     const [fileError, setFileError] = useState('');
@@ -68,14 +73,22 @@ export default function ImportPage() {
         fetchImportMappings(kind).then(setSaved, () => setSaved([]));
     }, [kind]);
 
-    const rows = file?.sheets[sheet]?.rows ?? [];
+    const rows = file?.sheets?.[sheet]?.rows ?? [];
     const columns = useMemo(() => columnNames(rows[headerRow - 1] ?? []), [rows, headerRow]);
     const data = useMemo(() => dataRows(rows, headerRow), [rows, headerRow]);
-    const fieldsHere = FIELDS[kind].filter((f) => kind !== 'results' || layout === 'long' || !LONG_ONLY.includes(f));
+    const fieldsHere = (FIELDS[kind] ?? []).filter((f) => kind === 'orders' || layout === 'long' || !LONG_ONLY.includes(f));
+    const hasLayout = kind === 'results' || kind === 'historical';
+
+    // Historical files usually list one result per row.
+    const chooseKind = (k) => {
+        setKind(k);
+        setLayout(k === 'historical' ? 'long' : 'wide');
+        setOnePanel('');
+    };
 
     // A fresh guess whenever the columns or the layout change.
     useEffect(() => {
-        if (!columns.length) return;
+        if (!columns.length || !TABULAR.includes(kind)) return;
         if (pendingSaved.current) setMapping(applySaved(columns, pendingSaved.current));
         else setMapping(guessMapping(columns, kind, layout, panelsRef.current));
         pendingSaved.current = null;
@@ -86,9 +99,15 @@ export default function ImportPage() {
         setFileError('');
         setReading(true);
         try {
+            if (kind === 'hl7') {
+                setFile(await readHl7File(f));
+                setStep('map');
+                return;
+            }
             const read = await readImportFile(f);
             if (!read.sheets.some((s) => s.rows.length)) throw new ImportFileError('empty');
-            setFile(read);
+            // The file itself goes to the server for historical records.
+            setFile({ ...read, raw: f });
             setSheet(Math.max(0, read.sheets.findIndex((s) => s.rows.length)));
             setHeaderRow(1);
             setStep('map');
@@ -124,31 +143,65 @@ export default function ImportPage() {
         }
     };
 
-    const problems = mappingProblems(kind, layout, mapping);
-    const tooMany = data.length > MAX_ROWS;
-    const options = { layout, dateFormat, submit: kind === 'results' && submit, createDuplicates: kind === 'orders' && createDuplicates };
+    const problems = kind === 'hl7' ? { ok: true, missing: [] } : mappingProblems(kind, layout, mapping);
+    const tooMany = (kind === 'hl7' ? (file?.messages?.length ?? 0) : data.length) > MAX_ROWS;
+    const options = { layout, dateFormat, submit: (kind === 'results' || kind === 'hl7') && submit, createDuplicates: kind === 'orders' && createDuplicates };
+    const onePanelShown = hasLayout && !mapping.includes('panel');
+
+    // Every kind's items, and the rows refused before sending.
+    const localItems = () => {
+        if (kind === 'hl7') {
+            const items = [];
+            const refused = [];
+            for (const m of file.messages) {
+                if (m.text.length > MAX_MESSAGE) refused.push({ rows: [m.n], status: 'error', code: 'message_too_big' });
+                else items.push({ rows: [m.n], message: m.text });
+            }
+            return { items, refused };
+        }
+        return buildItems({ kind, layout, columns, mapping, rows: data, dateFormat, panel: onePanelShown ? onePanel : '' });
+    };
+    // Parts to send: ranges of the server's items for historical records,
+    // else the items themselves.
+    const parts = (items, total) => {
+        if (kind === 'historical') return chunks(Array.from({ length: total }, (_, i) => i)).map((p) => ({ start: p[0], count: p.length }));
+        return kind === 'hl7' ? messageChunks(items) : chunks(items);
+    };
+    const send = (dryRun, id, part) => {
+        if (kind === 'historical') return (dryRun ? previewImportRange : commitImportRange)(id, part);
+        return (dryRun ? previewImport : commitImport)(id, part);
+    };
 
     const preview = async () => {
         setBusy(true);
         setShowAll(false);
         setOnlyProblems(false);
         try {
-            const { items, refused } = buildItems({ kind, layout, columns, mapping, rows: data, dateFormat, panel: kind === 'results' ? onePanel : '' });
-            const started = await startImport({
-                kind,
-                fileName: file.name,
-                fileSha256: file.sha256,
-                fileSize: file.size,
-                rowCount: Math.max(1, data.length),
-                columns: columns.map((column, i) => ({ column, field: mapping[i] })),
-                options,
-            });
+            const local = localItems();
+            let started;
+            let { items, refused } = local;
+            if (kind === 'historical') {
+                started = await uploadHistorical(file.raw, { columns, mapping, sheet, headerRow, layout, dateFormat, panel: onePanelShown ? onePanel : '' });
+                // The server's reading of the file is the one imported.
+                refused = started.refused;
+                if (started.items !== items.length) items = Array.from({ length: started.items }, (_, i) => items[i] ?? { rows: [] });
+            } else {
+                started = await startImport({
+                    kind,
+                    fileName: file.name,
+                    fileSha256: file.sha256,
+                    fileSize: file.size,
+                    rowCount: Math.max(1, kind === 'hl7' ? file.messages.length : data.length),
+                    columns: columns.map((column, i) => ({ column, field: mapping[i] })),
+                    options,
+                });
+            }
             const state = { batch: started.batch, previous: started.previous, items, refused, preview: [], committed: null, progress: 0 };
             setRun(state);
             setStep('preview');
             const outcomes = [];
-            for (const part of chunks(items)) {
-                const res = await previewImport(started.batch._id, part);
+            for (const part of parts(items, items.length)) {
+                const res = await send(true, started.batch._id, part);
                 outcomes.push(...res.items);
                 setRun({ ...state, preview: [...outcomes], progress: outcomes.length });
             }
@@ -169,8 +222,8 @@ export default function ImportPage() {
         const items = run.items.map((item, i) => (run.preview[i]?.revs ? { ...item, revs: run.preview[i].revs } : item));
         const outcomes = [];
         try {
-            for (const part of chunks(items)) {
-                const res = await commitImport(run.batch._id, part);
+            for (const part of parts(items, items.length)) {
+                const res = await send(false, run.batch._id, part);
                 outcomes.push(...res.items);
                 setRun((r) => ({ ...r, committed: [...outcomes], progress: outcomes.length }));
             }
@@ -199,7 +252,15 @@ export default function ImportPage() {
     const created = (run?.committed ?? []).filter((o) => o.status === 'imported' && o.accession);
 
     const downloadProblems = () => {
-        const csv = problemCsv(columns, data, outcomes, describe);
+        const csv =
+            kind === 'hl7'
+                ? problemCsv(
+                      [t('import.message'), t('import.messageLabel')],
+                      file.messages.map((m) => ({ n: m.n, cells: [String(m.n), m.label] })),
+                      outcomes,
+                      describe,
+                  )
+                : problemCsv(columns, data, outcomes, describe);
         const url = URL.createObjectURL(new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' }));
         const a = document.createElement('a');
         a.href = url;
@@ -225,7 +286,7 @@ export default function ImportPage() {
             <ol className="steps" aria-label={t('import.steps')}>
                 {['file', 'map', 'preview', 'done'].map((s, i) => (
                     <li key={s} className={s === step ? 'current' : undefined} aria-current={s === step ? 'step' : undefined}>
-                        {i + 1}. {t(`import.step.${s}`)}
+                        {i + 1}. {t(`import.step.${s === 'map' && kind === 'hl7' ? 'options' : s}`)}
                     </li>
                 ))}
             </ol>
@@ -235,9 +296,9 @@ export default function ImportPage() {
                     <fieldset className="field">
                         <legend>{t('import.kind')}</legend>
                         <div className="check-grid">
-                            {KINDS.map((k) => (
+                            {kinds.map((k) => (
                                 <label key={k} className={kind === k ? 'check-card selected' : 'check-card'}>
-                                    <input type="radio" name="kind" value={k} checked={kind === k} onChange={() => setKind(k)} />
+                                    <input type="radio" name="kind" value={k} checked={kind === k} onChange={() => chooseKind(k)} />
                                     <span className="check-text">
                                         <span className="check-name">{t(`import.kind.${k}`)}</span>
                                         <span className="muted small">{t(`import.kind.${k}.help`)}</span>
@@ -253,13 +314,13 @@ export default function ImportPage() {
                             ref={fileInput}
                             type="file"
                             className="input"
-                            accept=".csv,.tsv,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                            accept={kind === 'hl7' ? '.hl7,.txt,.oru,.dat' : '.csv,.tsv,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}
                             onChange={(e) => chooseFile(e.target.files[0])}
                             disabled={reading}
                             aria-describedby="import-file-help"
                         />
                         <span id="import-file-help" className="muted small">
-                            {t('import.fileHelp', { max: MAX_ROWS.toLocaleString() })}
+                            {t(kind === 'hl7' ? 'import.fileHelp.hl7' : 'import.fileHelp', { max: MAX_ROWS.toLocaleString() })}
                         </span>
                         {reading && <span className="muted small">{t('import.reading')}</span>}
                         {fileError && (
@@ -271,7 +332,43 @@ export default function ImportPage() {
                 </section>
             )}
 
-            {step === 'map' && file && (
+            {step === 'map' && file && kind === 'hl7' && (
+                <>
+                    <section className="card card-pad stack">
+                        <p className="strong">
+                            {file.name} · {t('import.kind.hl7')}
+                        </p>
+                        <p>{t('import.messageCount', { count: file.messages.length })}</p>
+                        {file.declaredCount != null && file.declaredCount !== file.messages.length && (
+                            <div className="banner banner-warning" role="status">
+                                {t('import.declaredCount', { declared: file.declaredCount, found: file.messages.length })}
+                            </div>
+                        )}
+                        <label className="check-line">
+                            <input type="checkbox" checked={submit} onChange={(e) => setSubmit(e.target.checked)} />
+                            <span>
+                                {t('import.submit')}
+                                <span className="muted small block">{t('import.submitHelp.hl7')}</span>
+                            </span>
+                        </label>
+                    </section>
+                    {tooMany && (
+                        <div className="banner banner-warning" role="status">
+                            <p>{t('import.tooManyRows', { max: MAX_ROWS.toLocaleString() })}</p>
+                        </div>
+                    )}
+                    <div className="form-actions">
+                        <button type="button" className="btn btn-ghost" onClick={restart}>
+                            {t('import.otherFile')}
+                        </button>
+                        <button type="button" className="btn btn-primary" onClick={preview} disabled={tooMany || !file.messages.length || busy}>
+                            {t('import.preview')}
+                        </button>
+                    </div>
+                </>
+            )}
+
+            {step === 'map' && file && kind !== 'hl7' && (
                 <>
                     <section className="card card-pad stack">
                         <p className="strong">
@@ -302,7 +399,7 @@ export default function ImportPage() {
                                     onChange={(e) => setHeaderRow(Math.min(Math.max(1, Number(e.target.value) || 1), Math.max(1, rows.length)))}
                                 />
                             </div>
-                            {kind === 'results' && (
+                            {hasLayout && (
                                 <fieldset className="field">
                                     <legend>{t('import.layout')}</legend>
                                     <div className="segmented">
@@ -329,11 +426,11 @@ export default function ImportPage() {
                                     {t('import.dateFormatHelp')}
                                 </span>
                             </div>
-                            {kind === 'results' && !mapping.includes('panel') && (
+                            {onePanelShown && (
                                 <div className="field">
                                     <label htmlFor="import-panel">{t('import.onePanel')}</label>
                                     <select id="import-panel" className="select" value={onePanel} onChange={(e) => setOnePanel(e.target.value)} aria-describedby="import-panel-help">
-                                        <option value="">{t('import.onePanel.any')}</option>
+                                        <option value="">{t(kind === 'historical' ? 'common.choose' : 'import.onePanel.any')}</option>
                                         {panelList.map((p) => (
                                             <option key={p.code} value={p.code}>
                                                 {p.name} ({p.code})
@@ -341,7 +438,7 @@ export default function ImportPage() {
                                         ))}
                                     </select>
                                     <span id="import-panel-help" className="muted small">
-                                        {t('import.onePanelHelp')}
+                                        {t(kind === 'historical' ? 'import.onePanelHelp.historical' : 'import.onePanelHelp')}
                                     </span>
                                 </div>
                             )}
@@ -359,7 +456,11 @@ export default function ImportPage() {
                                 </div>
                             )}
                         </div>
-                        {kind === 'results' ? (
+                        {kind === 'historical' ? (
+                            <div className="banner banner-warning" role="note">
+                                {t('import.historicalNote')}
+                            </div>
+                        ) : kind === 'results' ? (
                             <label className="check-line">
                                 <input type="checkbox" checked={submit} onChange={(e) => setSubmit(e.target.checked)} />
                                 <span>
@@ -415,7 +516,7 @@ export default function ImportPage() {
                                                     onChange={(e) => setMapping((m) => m.map((f, j) => (j === i ? e.target.value : f)))}
                                                 >
                                                     <option value="ignore">{t('import.field.ignore')}</option>
-                                                    {kind === 'results' && layout === 'wide' && <option value="result">{t('import.field.result', { column: c })}</option>}
+                                                    {kind !== 'orders' && layout === 'wide' && <option value="result">{t('import.field.result', { column: c })}</option>}
                                                     {fieldsHere.map((f) => (
                                                         <option key={f} value={f}>
                                                             {t(`import.field.${f}`)}
@@ -532,14 +633,14 @@ export default function ImportPage() {
                                     <thead>
                                         <tr>
                                             <th scope="col">{t('import.row')}</th>
-                                            <th scope="col">{kind === 'orders' ? t('order.patient') : t('order.accession')}</th>
+                                            <th scope="col">{kind === 'orders' || kind === 'historical' ? t('order.patient') : kind === 'hl7' ? t('import.message') : t('order.accession')}</th>
                                             <th scope="col">{t('order.status')}</th>
                                             <th scope="col">{t('import.details')}</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         {(showAll ? listed : listed.slice(0, SHOWN)).map((o) => (
-                                            <OutcomeRow key={o.rows.join(',')} o={o} kind={kind} cells={rowCells.get(o.rows[0])} mapping={mapping} />
+                                            <OutcomeRow key={o.rows.join(',')} o={o} kind={kind} cells={rowCells.get(o.rows[0])} mapping={mapping} label={kind === 'hl7' ? file?.messages?.[o.rows[0] - 1]?.label : undefined} />
                                         ))}
                                     </tbody>
                                 </table>
@@ -559,17 +660,25 @@ export default function ImportPage() {
     );
 }
 
-function OutcomeRow({ o, kind, cells, mapping }) {
+function OutcomeRow({ o, kind, cells, mapping, label }) {
     const cell = (f) => {
         const i = mapping.indexOf(f);
         return i < 0 || !cells ? '' : String(cells[i] ?? '');
     };
-    const who = kind === 'orders' ? [cell('familyName'), cell('givenName')].filter(Boolean).join(', ') : o.accession || cell('accession');
+    const name = [cell('familyName'), cell('givenName')].filter(Boolean).join(', ');
+    const who =
+        kind === 'orders' ? name : kind === 'historical' ? [name, cell('externalId')].filter(Boolean).join(' · ') : kind === 'hl7' ? [o.accession, label].filter(Boolean).join(' · ') : o.accession || cell('accession');
     return (
         <tr className={['error', 'failed'].includes(o.status) ? 'row-error' : undefined}>
             <td className="nowrap mono">{o.rows.length > 3 ? `${o.rows[0]}–${o.rows.at(-1)}` : o.rows.join(', ')}</td>
             <td>
-                {o.status === 'imported' && o.accession ? <Link className="text-link" to={`/orders/${o.accession}`}>{kind === 'orders' ? `${who} · ${o.accession}` : o.accession}</Link> : who}
+                {o.status === 'imported' && o.accession && !o.accession.includes(',') ? (
+                    <Link className="text-link" to={`/orders/${o.accession}`}>
+                        {kind === 'orders' || kind === 'historical' ? `${who} · ${o.accession}` : who}
+                    </Link>
+                ) : (
+                    who
+                )}
                 {o.panels?.length > 0 && <span className="muted small"> · {o.panels.join(', ')}</span>}
                 {o.patient && <span className="muted small"> · {t(`import.patient.${o.patient}`)}</span>}
             </td>
