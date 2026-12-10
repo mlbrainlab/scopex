@@ -16,4 +16,6 @@ const AttachmentSchema = new mongoose.Schema(
     { versionKey: false },
 );
 
-export default mongoose.models.Attachment ?? mongoose.model('Attachment', AttachmentSchema);
+// Defined once: tests and the dev server may import this module more than once.
+const defineAttachment = () => mongoose.model('Attachment', AttachmentSchema);
+export default /** @type {ReturnType<typeof defineAttachment>} */ (mongoose.models.Attachment) ?? defineAttachment();

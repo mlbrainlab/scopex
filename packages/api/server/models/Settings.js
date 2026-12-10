@@ -47,7 +47,9 @@ const SettingsSchema = new mongoose.Schema(
     { timestamps: true, versionKey: false },
 );
 
-const Settings = mongoose.models.Settings ?? mongoose.model('Settings', SettingsSchema);
+// Defined once: tests and the dev server may import this module more than once.
+const defineSettings = () => mongoose.model('Settings', SettingsSchema);
+const Settings = /** @type {ReturnType<typeof defineSettings>} */ (mongoose.models.Settings) ?? defineSettings();
 
 export async function getSettings() {
     return Settings.findOneAndUpdate({ _id: 'lab' }, { $setOnInsert: { _id: 'lab' } }, { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }).lean();

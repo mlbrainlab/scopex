@@ -50,4 +50,6 @@ const PanelSchema = new mongoose.Schema(
     { timestamps: true, versionKey: false },
 );
 
-export default mongoose.models.Panel ?? mongoose.model('Panel', PanelSchema);
+// Defined once: tests and the dev server may import this module more than once.
+const definePanel = () => mongoose.model('Panel', PanelSchema);
+export default /** @type {ReturnType<typeof definePanel>} */ (mongoose.models.Panel) ?? definePanel();

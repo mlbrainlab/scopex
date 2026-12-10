@@ -39,6 +39,8 @@ const VersionSchema = new mongoose.Schema(
         verifiedAt: Date,
         correctionReason: String,
         reviewNotes: [{ _id: false, by: actor, at: Date, comment: String }],
+        // Where the values came from when not typed in: an import batch, a message.
+        source: { _id: false, kind: String, batch: String },
         createdAt: { type: Date, default: Date.now },
     },
     { _id: false },
@@ -62,7 +64,9 @@ const ReportSchema = new mongoose.Schema(
 );
 ReportSchema.index({ order: 1, 'panel.code': 1 }, { unique: true });
 
-export default mongoose.models.Report ?? mongoose.model('Report', ReportSchema);
+// Defined once: tests and the dev server may import this module more than once.
+const defineReport = () => mongoose.model('Report', ReportSchema);
+export default /** @type {ReturnType<typeof defineReport>} */ (mongoose.models.Report) ?? defineReport();
 
 // The version the patient report shows: the last verified one.
 export function releasedVersion(report) {

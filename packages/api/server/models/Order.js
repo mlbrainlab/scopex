@@ -13,7 +13,10 @@ const OrderSchema = new mongoose.Schema(
         clinician: { type: String, default: '' },
         priority: { type: String, enum: ['routine', 'urgent'], default: 'routine' },
         notes: { type: String, default: '' },
-        source: { type: String, enum: ['manual', 'hl7', 'fhir', 'import'], default: 'manual' },
+        // bulk: a file of new orders; historical: records from an earlier system.
+        source: { type: String, enum: ['manual', 'bulk', 'historical', 'hl7', 'fhir', 'import'], default: 'manual' },
+        // The order's number in the system or file it came from.
+        externalId: String,
         status: { type: String, enum: ORDER_STATUSES, default: 'ordered', index: true },
         cancelReason: String,
         cancelledAt: Date,
@@ -23,4 +26,9 @@ const OrderSchema = new mongoose.Schema(
     { timestamps: true, versionKey: false },
 );
 
-export default mongoose.models.Order ?? mongoose.model('Order', OrderSchema);
+// An order from another system is imported once.
+OrderSchema.index({ source: 1, externalId: 1 }, { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } });
+
+// Defined once: tests and the dev server may import this module more than once.
+const defineOrder = () => mongoose.model('Order', OrderSchema);
+export default /** @type {ReturnType<typeof defineOrder>} */ (mongoose.models.Order) ?? defineOrder();
