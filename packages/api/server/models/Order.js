@@ -17,6 +17,8 @@ const OrderSchema = new mongoose.Schema(
         source: { type: String, enum: ['manual', 'bulk', 'historical', 'hl7', 'fhir', 'import'], default: 'manual' },
         // The order's number in the system or file it came from.
         externalId: String,
+        // Historical records: the import that brought the order in.
+        importBatch: { type: mongoose.Schema.Types.ObjectId, ref: 'ImportBatch' },
         status: { type: String, enum: ORDER_STATUSES, default: 'ordered', index: true },
         cancelReason: String,
         cancelledAt: Date,

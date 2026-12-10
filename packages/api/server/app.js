@@ -86,7 +86,7 @@ export function createApp({ storage = createStorage(), serveStatic = config.serv
     app.use('/api/v1/orders', ordersRouter());
     app.use('/api/v1/specimens', specimensRouter());
     app.use('/api/v1/reports', reportsRouter());
-    app.use('/api/v1/imports', importsRouter());
+    app.use('/api/v1/imports', importsRouter({ storage }));
     app.use('/api/v1/stats', statsRouter());
     app.use('/api/v1/audit', auditRouter());
     app.use('/api/v1/me', meRouter());

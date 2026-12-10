@@ -19,6 +19,9 @@ const AttachmentSchema = new mongoose.Schema(
         // optionally for one of its tests.
         order: { type: mongoose.Schema.Types.ObjectId, ref: 'Order', index: true },
         panelCode: String,
+        // The source file of a historical import: many patients' records,
+        // so only admins may download it.
+        importBatch: { type: mongoose.Schema.Types.ObjectId, ref: 'ImportBatch', index: true },
         // Removed by an admin: hidden from the order and the report, kept in
         // storage, and only admins may still download it.
         removed: { _id: false, at: Date, by: { _id: false, id: String, name: String }, reason: String },

@@ -52,7 +52,9 @@ function median(numbers) {
 }
 
 // Dashboard numbers, counted on the server so they don't depend on how many
-// rows a list returns. Days are lab days, in the lab's timezone.
+// rows a list returns. Days are lab days, in the lab's timezone. Records
+// imported from an earlier system are left out: their volume and turnaround
+// aren't this lab's work.
 export function statsRouter() {
     const router = Router();
 
@@ -64,7 +66,7 @@ export function statsRouter() {
 
         const [ordersByDay, orderCount, released, awaitingReview, urgentOpen] = await Promise.all([
             Order.aggregate([
-                { $match: { createdAt: range, status: { $ne: 'cancelled' } } },
+                { $match: { createdAt: range, status: { $ne: 'cancelled' }, source: { $ne: 'historical' } } },
                 { $unwind: '$panels' },
                 {
                     $group: {
@@ -75,8 +77,8 @@ export function statsRouter() {
                     },
                 },
             ]),
-            Order.countDocuments({ createdAt: range, status: { $ne: 'cancelled' } }),
-            Report.find({ releasedAt: range }, { order: 1, 'panel.code': 1, releasedAt: 1 }).limit(20000).lean(),
+            Order.countDocuments({ createdAt: range, status: { $ne: 'cancelled' }, source: { $ne: 'historical' } }),
+            Report.find({ releasedAt: range, 'versions.source.kind': { $ne: 'historical' } }, { order: 1, 'panel.code': 1, releasedAt: 1 }).limit(20000).lean(),
             Report.countDocuments({ status: 'awaiting_review' }),
             Order.countDocuments({ priority: 'urgent', status: { $in: ['ordered', 'in_progress'] } }),
         ]);

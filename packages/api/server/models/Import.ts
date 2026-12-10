@@ -33,6 +33,19 @@ const ImportBatchSchema = new mongoose.Schema(
         counts: { _id: false, imported: Number, skipped: Number, failed: Number },
         createdBy: actor,
         finishedAt: Date,
+        // Historical records: the stored source file (hashed by the server)
+        // and how to read it, so the server builds the items itself.
+        attachment: { type: mongoose.Schema.Types.ObjectId, ref: 'Attachment' },
+        hashFrom: { type: String, enum: ['browser', 'server'], default: 'browser' },
+        source: {
+            _id: false,
+            sheet: Number,
+            headerRow: Number,
+            layout: { type: String, enum: ['wide', 'long'] },
+            mapping: [String],
+            panel: String,
+        },
+        itemCount: Number,
     },
     { timestamps: true, versionKey: false },
 );

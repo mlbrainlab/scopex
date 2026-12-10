@@ -26,7 +26,7 @@ export const orderItem = z.object({
 });
 export type OrderItem = z.infer<typeof orderItem>;
 
-const SEX: Record<string, 'F' | 'M' | 'O' | 'U'> = { f: 'F', female: 'F', w: 'F', woman: 'F', m: 'M', male: 'M', man: 'M', o: 'O', other: 'O', '': 'U', u: 'U', unknown: 'U' };
+export const SEX: Record<string, 'F' | 'M' | 'O' | 'U'> = { f: 'F', female: 'F', w: 'F', woman: 'F', m: 'M', male: 'M', man: 'M', o: 'O', other: 'O', '': 'U', u: 'U', unknown: 'U' };
 const PRIORITY: Record<string, 'routine' | 'urgent'> = { '': 'routine', routine: 'routine', r: 'routine', urgent: 'urgent', u: 'urgent', stat: 'urgent' };
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
