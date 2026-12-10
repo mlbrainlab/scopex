@@ -97,7 +97,7 @@ export default function OrderPage() {
                         <StatusBadge status={order.status} />
                         {order.priority === 'urgent' && <span className="urgent">{t('order.urgent')}</span>}
                     </h1>
-                    <p className="page-lede">{t('order.orderedBy', { name: order.createdBy?.name ?? '—', when: (imported ? formatDate : formatDateTime)(order.createdAt) })}</p>
+                    <p className="page-lede">{imported ? t('order.importedOn', { when: formatDate(order.createdAt) }) : t('order.orderedBy', { name: order.createdBy?.name ?? '—', when: formatDateTime(order.createdAt) })}</p>
                 </div>
                 <div className="header-actions">
                     {!cancelled && order.status !== 'completed' && !anyReleased && (
@@ -134,9 +134,9 @@ export default function OrderPage() {
 
             {imported && (
                 <div className="banner banner-neutral" role="note">
-                    <p>
+                    <span>
                         <strong>{t('order.importedRecord')}</strong> {t('order.importedDetail', { id: imported.externalId, file: imported.fileName ?? '—', when: formatDateTime(imported.importedAt), name: imported.importedBy ?? '—' })}
-                    </p>
+                    </span>
                 </div>
             )}
 
@@ -351,7 +351,8 @@ function ResultProgress({ report, specimen }) {
     const lines = [
         !report && specimen?.status !== 'received' && t(specimen?.status === 'rejected' ? 'results.specimenRejectedShort' : 'results.waitingForSpecimen'),
         v && v.n > 1 && t('results.version', { n: v.n }),
-        v?.submittedAt && t('results.enteredBy', { name: v.enteredBy?.name ?? '—', when: formatDateTime(v.submittedAt) }),
+        v?.submittedAt &&
+            (v.source?.kind === 'historical' ? t('results.importedBy', { name: v.enteredBy?.name ?? '—' }) : t('results.enteredBy', { name: v.enteredBy?.name ?? '—', when: formatDateTime(v.submittedAt) })),
         released && t('results.verifiedBy', { name: released.verifiedBy?.name ?? '—', when: (released.source?.kind === 'historical' ? formatDate : formatDateTime)(released.verifiedAt) }),
     ].filter(Boolean);
     return lines.length ? (

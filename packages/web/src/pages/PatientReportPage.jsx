@@ -140,7 +140,7 @@ export default function PatientReportPage() {
                         </table>
                         {version.comment && <p className="report-comment">{version.comment}</p>}
                         <p className="report-sign">
-                            {t('report.verifiedLine', {
+                            {t(version.source === 'historical' ? 'report.importedLine' : 'report.verifiedLine', {
                                 entered: version.enteredBy?.name ?? '—',
                                 verified: version.verifiedBy?.name ?? '—',
                                 when: (version.source === 'historical' ? formatDate : formatFullDateTime)(version.verifiedAt),

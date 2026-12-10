@@ -423,7 +423,7 @@ export default function ImportPage() {
                                     ))}
                                 </select>
                                 <span id="import-dates-help" className="muted small">
-                                    {t('import.dateFormatHelp')}
+                                    {t(kind === 'historical' ? 'import.dateFormatHelp.historical' : 'import.dateFormatHelp')}
                                 </span>
                             </div>
                             {onePanelShown && (
@@ -587,7 +587,7 @@ export default function ImportPage() {
                         {!busy && step === 'preview' && (
                             <div className="form-actions">
                                 <button type="button" className="btn btn-ghost" onClick={() => setStep('map')}>
-                                    {t('import.backToColumns')}
+                                    {t(kind === 'hl7' ? 'import.backToOptions' : 'import.backToColumns')}
                                 </button>
                                 <button type="button" className="btn btn-primary" onClick={commit} disabled={!(counts.ready || counts.warning)}>
                                     {t('import.commit', { count: (counts.ready ?? 0) + (counts.warning ?? 0) })}
