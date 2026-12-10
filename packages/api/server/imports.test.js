@@ -383,3 +383,66 @@ describe('PDF attachments on orders', () => {
         expect(JSON.stringify(audit)).not.toMatch(/Wrong order/);
     });
 });
+
+describe('audit log', () => {
+    test('imports and attachments keep the audit chain intact', async () => {
+        const { verifyAuditLog } = await import('./auditVerify.js');
+        const actions = await AuditLog.distinct('action');
+        expect(actions).toEqual(expect.arrayContaining(['import.start', 'import.preview', 'import.commit', 'import.finish', 'attachment.upload', 'attachment.remove']));
+        const r = await verifyAuditLog();
+        expect(r.problems ?? []).toEqual([]);
+        expect(r).toMatchObject({ ok: true, problemCount: 0 });
+        expect(r.rows).toBeGreaterThan(50);
+    });
+});
+
+// The files in docs/samples, read and mapped by the wizard's own code.
+describe('sample files', () => {
+    const samples = new URL('../../../docs/samples/', import.meta.url);
+    const read = async (name) => {
+        const { readFile } = await import('node:fs/promises');
+        const { readImportFile } = await import('../../web/src/lib/importFile.js');
+        const file = new File([await readFile(new URL(name, samples))], name, { type: 'text/csv' });
+        return (await readImportFile(file)).sheets[0].rows;
+    };
+    const itemsFor = async (name, kind, layout, { panel = '', accessions = [] } = {}) => {
+        const { columnNames, guessMapping, dataRows, buildItems } = await import('../../web/src/lib/importMapping.js');
+        const rows = (await read(name)).map((r) => r.map((c) => accessions.reduce((text, a, i) => text.replaceAll(`ACCESSION-${i + 1}`, a), c)));
+        const columns = columnNames(rows[0]);
+        const panels = (await agents.admin.get('/api/v1/panels')).body;
+        const mapping = guessMapping(columns, kind, layout, panels);
+        return { mapping, ...buildItems({ kind, layout, columns, mapping, rows: dataRows(rows, 1), dateFormat: 'YYYY-MM-DD', panel }) };
+    };
+
+    test('bulk-orders.csv: four orders, two refused rows, nothing new the second time', async () => {
+        const { items, refused } = await itemsFor('bulk-orders.csv', 'orders');
+        expect(refused).toEqual([]);
+        const first = await runImport(agents.technician, 'orders', items);
+        expect(first.items.map((o) => o.status)).toEqual(['imported', 'imported', 'imported', 'imported', 'failed', 'failed']);
+        expect(await Patient.countDocuments({ familyName: 'Demoson' })).toBe(1);
+        expect((await Patient.findOne({ familyName: 'Sampleton' }).lean()).mrn).toBe('000101');
+        const again = await runImport(agents.technician, 'orders', items);
+        expect(again.items.map((o) => o.status)).toEqual(['skipped', 'skipped', 'skipped', 'skipped', 'failed', 'failed']);
+    });
+
+    test('results-wide.csv and results-long.csv import into blood test orders', async () => {
+        const [a, b] = [await receivedOrder(), await receivedOrder({ panels: ['CBC', 'STOOL'] })];
+        const accessions = [a.order.accession, b.order.accession];
+
+        const wide = await itemsFor('results-wide.csv', 'results', 'wide', { panel: 'CBC', accessions });
+        expect(wide.refused).toEqual([]);
+        const w = await runImport(agents.technician, 'results', wide.items);
+        expect(w.items.map((o) => o.status)).toEqual(['imported', 'imported']);
+        expect((await current(b)).byKey.Platelets).toMatchObject({ value: '<20', comparator: '<', num: 20, flag: 'LL' });
+
+        const long = await itemsFor('results-long.csv', 'results', 'long', { accessions });
+        expect(long.mapping).toEqual(['accession', 'panel', 'code', 'value', 'unit']);
+        expect(long.refused).toEqual([]);
+        const l = await runImport(agents.technician, 'results', long.items, { commit: false });
+        // The same values as the wide file, matched by LOINC with their units checked.
+        expect(l.preview.map((o) => [o.status, o.code])).toEqual([
+            ['skip', 'unchanged'],
+            ['skip', 'unchanged'],
+        ]);
+    });
+});

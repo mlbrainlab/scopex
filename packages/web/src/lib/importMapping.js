@@ -22,7 +22,7 @@ const squash = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const GUESSES = {
     accession: ['accession', 'accessionno', 'accessionnumber', 'barcode', 'sampleid', 'sample', 'samplenumber', 'specimenid', 'specimen', 'labid', 'labno'],
     panel: ['test', 'testcode', 'panel', 'panelcode'],
-    code: ['resultcode', 'analyte', 'analytecode', 'parameter', 'item', 'code', 'testitem'],
+    code: ['resultcode', 'analyte', 'analytecode', 'parameter', 'item', 'code', 'testitem', 'loinc', 'loinccode', 'obx3', 'observationcode'],
     value: ['value', 'result', 'resultvalue'],
     unit: ['unit', 'units'],
     mrn: ['mrn', 'patientid', 'medicalrecordnumber', 'hospitalnumber', 'patientnumber'],
