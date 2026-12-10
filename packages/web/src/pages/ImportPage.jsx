@@ -37,6 +37,8 @@ export default function ImportPage() {
     const [dateFormat, setDateFormat] = useState('YYYY-MM-DD');
     const [submit, setSubmit] = useState(false);
     const [createDuplicates, setCreateDuplicates] = useState(false);
+    const [onePanel, setOnePanel] = useState('');
+    const [panelList, setPanelList] = useState([]);
     const [mapping, setMapping] = useState([]);
     const [saved, setSaved] = useState([]);
     const [step, setStep] = useState('file'); // file, map, preview, done
@@ -55,7 +57,10 @@ export default function ImportPage() {
     const panelsRef = useRef([]);
     useEffect(() => {
         fetchPanels().then(
-            (list) => (panelsRef.current = list),
+            (list) => {
+                panelsRef.current = list;
+                setPanelList(list.filter((p) => p.active !== false));
+            },
             () => {},
         );
     }, []);
@@ -128,7 +133,7 @@ export default function ImportPage() {
         setShowAll(false);
         setOnlyProblems(false);
         try {
-            const { items, refused } = buildItems({ kind, layout, columns, mapping, rows: data, dateFormat });
+            const { items, refused } = buildItems({ kind, layout, columns, mapping, rows: data, dateFormat, panel: kind === 'results' ? onePanel : '' });
             const started = await startImport({
                 kind,
                 fileName: file.name,
@@ -324,6 +329,22 @@ export default function ImportPage() {
                                     {t('import.dateFormatHelp')}
                                 </span>
                             </div>
+                            {kind === 'results' && !mapping.includes('panel') && (
+                                <div className="field">
+                                    <label htmlFor="import-panel">{t('import.onePanel')}</label>
+                                    <select id="import-panel" className="select" value={onePanel} onChange={(e) => setOnePanel(e.target.value)} aria-describedby="import-panel-help">
+                                        <option value="">{t('import.onePanel.any')}</option>
+                                        {panelList.map((p) => (
+                                            <option key={p.code} value={p.code}>
+                                                {p.name} ({p.code})
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <span id="import-panel-help" className="muted small">
+                                        {t('import.onePanelHelp')}
+                                    </span>
+                                </div>
+                            )}
                             {saved.length > 0 && (
                                 <div className="field">
                                     <label htmlFor="import-saved">{t('import.savedMapping')}</label>
@@ -548,7 +569,7 @@ function OutcomeRow({ o, kind, cells, mapping }) {
         <tr className={['error', 'failed'].includes(o.status) ? 'row-error' : undefined}>
             <td className="nowrap mono">{o.rows.length > 3 ? `${o.rows[0]}–${o.rows.at(-1)}` : o.rows.join(', ')}</td>
             <td>
-                {o.status === 'imported' && o.accession ? <Link to={`/orders/${o.accession}`}>{kind === 'orders' ? `${who} · ${o.accession}` : o.accession}</Link> : who}
+                {o.status === 'imported' && o.accession ? <Link className="text-link" to={`/orders/${o.accession}`}>{kind === 'orders' ? `${who} · ${o.accession}` : o.accession}</Link> : who}
                 {o.panels?.length > 0 && <span className="muted small"> · {o.panels.join(', ')}</span>}
                 {o.patient && <span className="muted small"> · {t(`import.patient.${o.patient}`)}</span>}
             </td>

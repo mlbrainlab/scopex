@@ -97,10 +97,12 @@ const text = (cell, dateFormat) => (cell instanceof Date ? formatDate(isoDay(cel
 // Items for the API, and rows refused before sending (cells too long, too
 // many rows in one group). Long layout: all rows for one order and test make
 // one item, wherever they are in the file, so each test is saved once.
-export function buildItems({ kind, layout, columns, mapping, rows, dateFormat }) {
+// panel: the test every row is for, when the file has no test column.
+export function buildItems({ kind, layout, columns, mapping, rows, dateFormat, panel = '' }) {
     const refused = [];
     const pick = (cells, field) => {
         const i = mapping.indexOf(field);
+        if (field === 'panel' && i < 0) return panel;
         return i < 0 ? '' : text(cells[i], dateFormat);
     };
     const tooLong = (record) => Object.entries(record).find(([f, v]) => LIMITS[f] && v.length > LIMITS[f])?.[0];

@@ -154,3 +154,9 @@ describe('wizard', () => {
         );
     });
 });
+
+test('a file without a test column can be for one test', () => {
+    const rows = dataRows([['Sample', 'HGB'], ['A1', '13']], 1);
+    const { items } = buildItems({ kind: 'results', layout: 'wide', columns: ['Sample', 'HGB'], mapping: ['accession', 'result'], rows, dateFormat: 'YYYY-MM-DD', panel: 'CBC' });
+    expect(items[0].panel).toBe('CBC');
+});

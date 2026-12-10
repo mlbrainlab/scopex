@@ -50,10 +50,10 @@ function ImportList() {
                                 {batches.map((b) => (
                                     <tr key={b._id}>
                                         <td className="nowrap">
-                                            <Link to={`/imports/history/${b._id}`}>{formatDateTime(b.createdAt)}</Link>
+                                            <Link className="text-link" to={`/imports/history/${b._id}`}>{formatDateTime(b.createdAt)}</Link>
                                         </td>
                                         <td className="mono small">{b.fileName}</td>
-                                        <td>{t(`import.kind.${b.kind}`)}</td>
+                                        <td className="nowrap">{t(`import.kind.${b.kind}.short`)}</td>
                                         <td>{b.createdBy?.name}</td>
                                         <td className="small">{b.status === 'done' ? t('import.counts', b.counts ?? {}) : t('import.unfinished')}</td>
                                     </tr>
@@ -104,7 +104,7 @@ function ImportDetail({ id }) {
                     {batch.fileSha256 && (
                         <div>
                             <dt>{t('import.fileHash')}</dt>
-                            <dd className="mono small audit-hash">{batch.fileSha256}</dd>
+                            <dd className="audit-hash hash-text">{batch.fileSha256}</dd>
                         </div>
                     )}
                 </dl>
@@ -133,7 +133,7 @@ function ImportDetail({ id }) {
                                     <tr key={r._id} className={r.status === 'failed' ? 'row-error' : undefined}>
                                         <td className="nowrap mono">{r.rows.length > 3 ? `${r.rows[0]}–${r.rows.at(-1)}` : r.rows.join(', ')}</td>
                                         <td>
-                                            {r.accession ? <Link to={`/orders/${r.accession}`}>{r.accession}</Link> : ''}
+                                            {r.accession ? <Link className="text-link" to={`/orders/${r.accession}`}>{r.accession}</Link> : ''}
                                             {r.panels?.length > 0 && <span className="muted small"> · {r.panels.join(', ')}</span>}
                                         </td>
                                         <td>

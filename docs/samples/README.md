@@ -15,4 +15,9 @@ The result files need orders that exist in your Scopex: replace
 barcode) of two blood test orders whose specimens have been received, for
 example two of the orders `bulk-orders.csv` created.
 
+`results-wide.csv` has no test column. If an order has two tests with a
+result of the same name (the example Blood Test and Stool Examination both
+have "Red blood cells"), choose **Blood Test** under *Test* when mapping the
+columns.
+
 Dates are written YYYY-MM-DD; choose that format when mapping the columns.

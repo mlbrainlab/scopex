@@ -1468,6 +1468,16 @@ textarea.input {
     gap: 4px 14px;
 }
 
+.text-link,
+.text-link:visited {
+    color: var(--accent);
+    text-decoration: none;
+}
+.text-link:hover,
+.text-link:focus-visible {
+    text-decoration: underline;
+}
+
 .crumbs {
     font-size: 13px;
     color: var(--text-secondary);
@@ -2280,6 +2290,10 @@ fieldset.field legend,
     font-size: 13px;
     word-break: break-all;
     user-select: all;
+}
+
+.hash-text {
+    font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
 
 .audit-problems {
