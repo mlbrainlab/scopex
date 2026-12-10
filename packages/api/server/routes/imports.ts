@@ -10,6 +10,7 @@ import { Problem, handle } from '../problem.ts';
 import { CHUNK, MAX_ROWS, optionsSchema, type CommitStatus, type Context, type ItemOutcome } from '../imports/common.ts';
 import { importResultItem, resultItem } from '../imports/results.ts';
 import { importOrderItem, orderItem } from '../imports/orders.ts';
+import { hl7Item, importHl7Item } from '../imports/hl7.ts';
 
 // Imports: the browser reads the file and maps its columns, then sends the
 // rows in chunks, first to preview (a dry run through the same checks) and
@@ -26,10 +27,12 @@ const startSchema = z.object({
     columns: columns.default([]),
     options: optionsSchema.default(optionsSchema.parse({})),
 });
-const chunkSchemas = {
-    results: z.object({ items: z.array(resultItem).min(1).max(CHUNK) }),
-    orders: z.object({ items: z.array(orderItem).min(1).max(CHUNK) }),
-};
+// Each kind: what one chunk holds, and how one item is imported.
+const KINDS = {
+    results: { chunk: z.object({ items: z.array(resultItem).min(1).max(CHUNK) }), run: importResultItem },
+    orders: { chunk: z.object({ items: z.array(orderItem).min(1).max(CHUNK) }), run: importOrderItem },
+    hl7: { chunk: z.object({ items: z.array(hl7Item).min(1).max(CHUNK) }), run: importHl7Item },
+} as const;
 const mappingSchema = z.object({
     name: z.string().trim().min(1).max(100),
     kind: z.enum(IMPORT_KINDS),
@@ -85,6 +88,7 @@ export function importsRouter() {
         validate(startSchema),
         handle(async (req, res) => {
             const body = req.valid!.body as z.infer<typeof startSchema>;
+            if (body.kind === 'historical' && req.user!.role !== 'admin') throw new Problem(403, 'forbidden', 'Only admins import historical records');
             const previous = body.fileSha256
                 ? await ImportBatch.findOne({ fileSha256: body.fileSha256, kind: body.kind, status: 'done' }, { createdAt: 1, fileName: 1, createdBy: 1 }).sort({ createdAt: -1 }).lean()
                 : null;
@@ -145,8 +149,10 @@ export function importsRouter() {
     const runChunk = (dryRun: boolean) =>
         handle(async (req, res) => {
             const batch = await ownOpenBatch(req);
-            const kind = batch.kind as keyof typeof chunkSchemas;
-            const parsed = chunkSchemas[kind].safeParse(req.body);
+            const handler = KINDS[batch.kind as keyof typeof KINDS];
+            if (!handler) throw new Problem(400, 'wrong_kind', 'This import takes its rows another way');
+            const kind = batch.kind;
+            const parsed = handler.chunk.safeParse(req.body);
             if (!parsed.success) throw parsed.error;
             const ctx: Context = {
                 batch: String(batch._id),
@@ -165,7 +171,7 @@ export function importsRouter() {
                     outcomes.push({ rows: item.rows, status: 'skipped', code: 'already_done', message: 'This row was already imported in this batch' });
                     continue;
                 }
-                const outcome = kind === 'results' ? await importResultItem(item as never, ctx) : await importOrderItem(item as never, ctx);
+                const outcome = await handler.run(item as never, ctx);
                 if (!dryRun) {
                     await ImportRow.create({
                         batch: batch._id,
