@@ -210,3 +210,23 @@ describe('where historical records show', () => {
         expect(report.versions).toHaveLength(2);
     });
 });
+
+test('the sample historical file imports, and again adds nothing', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const text = await readFile(new URL('../../../docs/samples/historical-records.csv', import.meta.url), 'utf8');
+    const meta = {
+        columns: ['Old order ID', 'MRN', 'Surname', 'First name', 'Date of birth', 'Sex', 'Collected', 'Released', 'Verified by', 'Test', 'LOINC', 'Result', 'Units', 'Reference range', 'Flag'],
+    };
+    const first = await runHistorical(text, { name: 'historical-records.csv', meta });
+    expect(first.items.map((o) => o.status ?? o.code)).toEqual(['imported', 'imported', 'failed']);
+    expect(first.items[2].code).toBe('future_date');
+    const fay = await Order.findOne({ externalId: 'OLD-2019-0001' }).lean();
+    const values = (await Report.findOne({ order: fay._id }).lean()).versions[0].values;
+    expect(Object.fromEntries(values.map((v) => [v.key, [v.flag, Boolean(v.flagComputed)]]))).toEqual({
+        Hemoglobin: ['L', false],
+        Hematocrit: ['N', true],
+        Platelets: ['H', true],
+    });
+    const again = await runHistorical(text, { name: 'historical-records.csv', meta });
+    expect(again.items.map((o) => o.code)).toEqual(['duplicate_external_id', 'duplicate_external_id', 'future_date']);
+});

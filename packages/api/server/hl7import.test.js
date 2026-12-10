@@ -197,3 +197,23 @@ describe('ORU^R01 result files', () => {
         expect(await verifyAuditLog()).toMatchObject({ ok: true, problemCount: 0 });
     });
 });
+
+// docs/samples/results.hl7, split as the browser splits it.
+test('the sample HL7 file imports, and again adds nothing', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { splitMessages } = await import('@scopex/shared/hl7/file');
+    const text = await readFile(new URL('../../../docs/samples/results.hl7', import.meta.url), 'utf8');
+    const ada = await receivedOrder({ patient: { familyName: 'Sampleton', givenName: 'Ada', dob: '1984-02-29', sex: 'F', mrn: '000101' } });
+    const ben = await receivedOrder({ patient: { familyName: 'Testwell', givenName: 'Ben', dob: '1990-11-05', sex: 'M', mrn: '000102' } });
+    const split = splitMessages(text.replace('ACCESSION-1', ada.order.accession).replace('ACCESSION-2', ben.order.accession));
+    expect(split).toMatchObject({ declaredCount: 2 });
+    const first = await runImport(agents.technician, split.messages, { options: { submit: true } });
+    expect(first.items.map((o) => o.status)).toEqual(['imported', 'imported']);
+    expect((await current(ada)).status).toBe('awaiting_review');
+    const b = await current(ben);
+    // A preliminary result keeps the report a draft.
+    expect(b.status).toBe('draft');
+    expect(b.byKey.Platelets).toMatchObject({ value: '<20', flag: 'LL' });
+    const again = await runImport(agents.technician, split.messages);
+    expect(again.items.map((o) => o.code)).toEqual(['duplicate_message', 'duplicate_message']);
+});
