@@ -34,9 +34,9 @@ export function publicPatient(p) {
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Builds a new Patient document (not yet saved), numbering it if no MRN was given.
-export async function buildPatient(fields, req) {
+export async function buildPatient(fields, actor) {
     const mrn = fields.mrn || (await nextMrn());
-    return new Patient({ ...fields, mrn, dob: fields.dob || undefined, createdBy: actorOf(req) });
+    return new Patient({ ...fields, mrn, dob: fields.dob || undefined, createdBy: actor });
 }
 
 export function patientsRouter() {
@@ -51,7 +51,7 @@ export function patientsRouter() {
     });
 
     router.post('/', requireRole(...ROLES), validate(patientSchema), async (req, res) => {
-        const patient = await buildPatient(req.valid.body, req);
+        const patient = await buildPatient(req.valid.body, actorOf(req));
         await patient.save();
         await auditReq(req, { action: 'patient.create', entity: 'patient', entityId: patient._id });
         res.status(201).json(publicPatient(patient));

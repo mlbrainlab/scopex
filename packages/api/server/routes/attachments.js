@@ -44,6 +44,8 @@ export function attachmentsRouter({ storage }) {
         if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Not found' });
         const attachment = await Attachment.findById(req.params.id).lean();
         if (!attachment || attachment.driver !== storage.name) return res.status(404).json({ error: 'Not found' });
+        // A removed document stays in storage for admins only.
+        if (attachment.removed?.at && req.user.role !== 'admin') return res.status(404).json({ error: 'Not found' });
         const stream = await storage.get(attachment.key);
         if (!stream) return res.status(404).json({ error: 'File is missing from storage' });
 

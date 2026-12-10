@@ -50,6 +50,9 @@ export default function Layout() {
                         <NavLink to="/patients" className="nav-link">
                             {t('nav.patients')}
                         </NavLink>
+                        <NavLink to="/imports" className="nav-link">
+                            {t('nav.imports')}
+                        </NavLink>
                         <NavLink to="/dashboard" className="nav-link">
                             {t('nav.dashboard')}
                         </NavLink>

@@ -60,6 +60,28 @@ export const fetchPatientReport = (accession) => http.get(`/orders/${encodeURICo
 export const markReportPrinted = (accession) => http.post(`/orders/${encodeURIComponent(accession)}/report/printed`);
 export const fetchStats = (params) => http.get('/stats', { params }).then((r) => r.data);
 
+// ---------- Imports and order documents ----------
+
+export const startImport = (body) => http.post('/imports', body).then((r) => r.data);
+export const previewImport = (id, items) => http.post(`/imports/${encodeURIComponent(id)}/preview`, { items }).then((r) => r.data);
+export const commitImport = (id, items) => http.post(`/imports/${encodeURIComponent(id)}/commit`, { items }).then((r) => r.data);
+export const finishImport = (id) => http.post(`/imports/${encodeURIComponent(id)}/finish`).then((r) => r.data);
+export const fetchImports = () => http.get('/imports').then((r) => r.data);
+export const fetchImport = (id) => http.get(`/imports/${encodeURIComponent(id)}`).then((r) => r.data);
+export const fetchImportMappings = (kind) => http.get('/imports/mappings', { params: { kind } }).then((r) => r.data);
+export const saveImportMapping = (mapping) => http.post('/imports/mappings', mapping).then((r) => r.data);
+export const deleteImportMapping = (id) => http.delete(`/imports/mappings/${encodeURIComponent(id)}`);
+
+const docsPath = (accession) => `/orders/${encodeURIComponent(accession)}/attachments`;
+export const fetchOrderDocuments = (accession) => http.get(docsPath(accession)).then((r) => r.data);
+export function uploadOrderDocument(accession, file, panelCode) {
+    const form = new FormData();
+    if (panelCode) form.append('panelCode', panelCode);
+    form.append('file', file);
+    return http.post(docsPath(accession), form).then((r) => r.data);
+}
+export const removeOrderDocument = (accession, id, reason) => http.post(`${docsPath(accession)}/${encodeURIComponent(id)}/remove`, { reason }).then((r) => r.data);
+
 // The server's message for a failed request, or a fallback.
 export function errorMessage(err, fallback) {
     return err?.response?.data?.error ?? fallback;

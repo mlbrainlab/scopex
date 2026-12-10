@@ -4,15 +4,14 @@ import Report, { REPORT_STATUSES, currentVersion, releasedVersion } from '../mod
 import Order from '../models/Order.js';
 import Patient from '../models/Patient.js';
 import Panel from '../models/Panel.js';
-import Specimen from '../models/Specimen.js';
 import { getSettings } from '../models/Settings.js';
 import { actorOf, requireAuth, requireRole } from '../middleware/session.js';
 import { validate } from '../middleware/errors.js';
 import { auditReq } from '../audit.js';
 import { ROLES } from '../roles.js';
-import { ageInDays } from '@scopex/shared/flags';
-import { buildValues } from '../results/entry.js';
-import { refreshOrderStatus } from './orders.js';
+import { refreshOrderStatus } from '../orders/status.ts';
+import { Problem, handle } from '../problem.ts';
+import { loadContext as load, patientContext, requireWorkable, saveResults, writeReport as write } from '../results/save.ts';
 import { publicPatient } from './patients.js';
 
 const rev = z.number().int().nonnegative().optional();
@@ -31,64 +30,13 @@ const listQuery = z.object({ status: z.enum(REPORT_STATUSES).default('awaiting_r
 const VERIFIERS = ['verifier', 'admin'];
 const patientSummary = { mrn: 1, familyName: 1, givenName: 1, dob: 1, sex: 1 };
 
-class Problem extends Error {
-    constructor(status, code, message, extra) {
-        super(message);
-        Object.assign(this, { status, code, extra });
-    }
-}
-const changed = () => new Problem(409, 'changed', 'Someone else changed these results. Reload to see the latest version.');
-
-// Express 5 passes thrown errors on; answer our own problems here.
-const handle = (fn) => async (req, res, next) => {
-    try {
-        await fn(req, res);
-    } catch (err) {
-        if (err instanceof Problem) return res.status(err.status).json({ error: err.message, code: err.code, ...err.extra });
-        next(err);
-    }
-};
-
-async function loadContext(req) {
-    const accession = req.params.accession;
-    const code = req.params.code.toUpperCase();
-    const order = await Order.findOne({ accession }).lean();
-    const ordered = order?.panels.find((p) => p.code === code);
-    if (!ordered) throw new Problem(404, 'not_found', 'Not found');
-    const [report, specimen, patient] = await Promise.all([
-        Report.findOne({ order: order._id, 'panel.code': code }).lean(),
-        Specimen.findOne({ order: order._id, panelCodes: code }).lean(),
-        Patient.findById(order.patient).lean(),
-    ]);
-    return { order, ordered, code, report, specimen, patient };
-}
-
-// Results need a live order and a received specimen, checked on every write.
-function requireWorkable({ order, specimen }) {
-    if (order.status === 'cancelled') throw new Problem(409, 'cancelled', 'The order was cancelled');
-    if (!specimen || specimen.status === 'rejected') throw new Problem(409, 'specimen_rejected', 'The specimen for this test was rejected');
-    if (specimen.status !== 'received') throw new Problem(409, 'specimen_not_received', 'The specimen for this test has not been received yet');
-}
-
 function requireStatus(report, status) {
     if (report?.status !== status) {
         throw new Problem(409, report ? report.status : 'not_started', 'These results are not in a state that allows this');
     }
 }
 
-// Applies an update only to the revision that was read, so two people can't
-// overwrite each other, and a version can't change while it is being verified.
-async function write(report, clientRev, update) {
-    if (clientRev != null && clientRev !== report.rev) throw changed();
-    const res = await Report.updateOne({ _id: report._id, rev: report.rev }, { ...update, $inc: { rev: 1 } });
-    if (res.matchedCount === 0) throw changed();
-}
-
-const patientContext = (patient, specimen) => ({
-    sex: patient?.sex,
-    ageDays: ageInDays(patient?.dob, specimen?.collectedAt ?? specimen?.receivedAt ?? new Date()),
-});
-
+const loadContext = (req) => load(req.params.accession, req.params.code);
 const entityId = (ctx) => `${ctx.order.accession}/${ctx.code}`;
 
 // The patient's latest released result for the same test on an earlier order.
@@ -172,63 +120,25 @@ export function reportsRouter() {
     // Save a draft (PUT) or save and submit for review (POST .../submit).
     const saveEntry = (submit) =>
         handle(async (req, res) => {
-            const ctx = await loadContext(req);
-            requireWorkable(ctx);
             const body = req.valid.body;
-            if (ctx.report && ctx.report.status !== 'draft') {
-                throw new Problem(
-                    409,
-                    ctx.report.status,
-                    ctx.report.status === 'released'
-                        ? 'These results were released. Start a correction to change them.'
-                        : 'These results are waiting for review. They can be changed once they are sent back.',
-                );
-            }
-            const panel = await Panel.findOne({ code: ctx.code }).lean();
-            if (!panel) throw new Problem(409, 'unknown_panel', 'This test is no longer in the catalogue');
-
-            const built = buildValues(panel, body.values, patientContext(ctx.patient, ctx.specimen));
-            if (built.unknown.length) throw new Problem(400, 'unknown', 'Some results are not part of this test', { fields: built.unknown });
-            if (submit && built.missing.length) throw new Problem(400, 'missing', 'Some required results are missing', { fields: built.missing });
-            if (submit && built.invalid.length) throw new Problem(400, 'invalid', 'Some results are not valid', { fields: built.invalid });
-
-            const me = actorOf(req);
-            const status = submit ? 'awaiting_review' : 'draft';
-            const submitted = submit ? { enteredBy: me, submittedAt: new Date() } : {};
-            let n = 1;
-            if (!ctx.report) {
-                if (body.rev != null && body.rev !== 0) throw changed();
-                try {
-                    await Report.create({
-                        order: ctx.order._id,
-                        accession: ctx.order.accession,
-                        patient: ctx.order.patient,
-                        panel: ctx.ordered,
-                        status,
-                        versions: [{ n, values: built.values, comment: body.comment, editors: [me], ...submitted }],
-                        rev: 1,
-                    });
-                } catch (err) {
-                    if (err.code === 11000) throw changed();
-                    throw err;
-                }
-            } else {
-                const i = ctx.report.versions.length - 1;
-                const version = ctx.report.versions[i];
-                n = version.n;
-                const editors = version.editors.some((e) => e.id === me.id) ? version.editors : [...version.editors, me];
-                await write(ctx.report, body.rev, {
-                    $set: { [`versions.${i}`]: { ...version, values: built.values, comment: body.comment, editors, ...submitted }, status },
-                });
-            }
-            await refreshOrderStatus(ctx.order._id);
-            await auditReq(req, { action: submit ? 'report.submit' : 'report.save', entity: 'report', entityId: entityId(ctx), details: { code: ctx.code, version: n } });
-            res.json({
-                report: await Report.findOne({ order: ctx.order._id, 'panel.code': ctx.code }).lean(),
-                // Problems a draft may keep but a submission may not.
-                missing: built.missing,
-                invalid: built.invalid,
+            const saved = await saveResults({
+                accession: req.params.accession,
+                code: req.params.code,
+                values: body.values,
+                comment: body.comment,
+                mode: 'replace',
+                rev: body.rev,
+                submit,
+                actor: actorOf(req),
             });
+            const code = req.params.code.toUpperCase();
+            await auditReq(req, {
+                action: submit ? 'report.submit' : 'report.save',
+                entity: 'report',
+                entityId: `${req.params.accession}/${code}`,
+                details: { code, version: saved.version },
+            });
+            res.json({ report: saved.report, missing: saved.missing, invalid: saved.invalid });
         });
     router.put('/:accession/:code', requireRole(...ROLES), validate(entrySchema), saveEntry(false));
     router.post('/:accession/:code/submit', requireRole(...ROLES), validate(entrySchema), saveEntry(true));

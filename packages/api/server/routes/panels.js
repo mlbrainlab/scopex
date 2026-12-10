@@ -5,8 +5,21 @@ import { requireAuth, requireRole } from '../middleware/session.js';
 import { validate } from '../middleware/errors.js';
 import { auditReq } from '../audit.js';
 import { EXAMPLE_PANELS } from '../catalogue/examples.js';
+import { norm } from '../catalogue/match.ts';
+
+// A panel code or alias must name one panel.
+async function codeClash(code, aliases) {
+    const mine = [code, ...aliases].map(norm);
+    const others = await Panel.find({ code: { $ne: code } }, { code: 1, codes: 1 }).lean();
+    return others.find((p) => [p.code, ...(p.codes ?? [])].some((c) => mine.includes(norm(c))))?.code ?? null;
+}
 
 const optionalNumber = z.number().finite().optional();
+const codes = z
+    .array(z.string().trim().min(1).max(40))
+    .max(20)
+    .default([])
+    .transform((list) => [...new Map(list.map((c) => [norm(c), c])).values()]);
 
 const refRange = z
     .object({
@@ -29,6 +42,7 @@ const analyte = z
         decimals: z.number().int().min(0).max(6).optional(),
         choices: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
         normalChoices: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
+        codes,
         loinc: z.union([z.literal(''), z.string().trim().regex(/^\d{1,7}-\d$/, 'LOINC codes look like 718-7')]).optional(),
         required: z.boolean().default(false),
         refRanges: z.array(refRange).max(20).default([]),
@@ -43,12 +57,26 @@ const panelFields = {
     name: z.string().trim().min(1).max(100),
     color: z.number().int().min(1).max(6).default(1),
     containerType: z.string().trim().min(1).max(60),
+    codes,
     active: z.boolean().default(true),
     analytes: z
         .array(analyte)
         .min(1)
         .max(200)
-        .refine((list) => new Set(list.map((a) => a.key)).size === list.length, 'Analyte keys must be unique within a panel'),
+        .refine((list) => new Set(list.map((a) => a.key)).size === list.length, 'Analyte keys must be unique within a panel')
+        .refine((list) => {
+            // A code must point at one analyte: no alias may repeat another
+            // analyte's key or alias.
+            const owners = new Map();
+            for (const [i, a] of list.entries()) {
+                for (const c of [a.key, ...a.codes]) {
+                    const k = norm(c);
+                    if (owners.has(k) && owners.get(k) !== i) return false;
+                    owners.set(k, i);
+                }
+            }
+            return true;
+        }, 'Another analyte in this panel already uses one of these codes'),
 };
 
 const createSchema = z.object({
@@ -69,6 +97,8 @@ export function panelsRouter() {
     });
 
     router.post('/', requireRole('admin'), validate(createSchema), async (req, res) => {
+        const clash = await codeClash(req.valid.body.code, req.valid.body.codes);
+        if (clash) return res.status(409).json({ error: `Test ${clash} already uses one of these codes`, code: 'code_in_use' });
         const panel = await Panel.create(req.valid.body);
         await auditReq(req, { action: 'panel.create', entity: 'panel', entityId: panel.code });
         res.status(201).json(panel);
@@ -89,6 +119,8 @@ export function panelsRouter() {
         if (removed.length) {
             return res.status(400).json({ error: 'Analytes can’t be removed or renamed once created. Mark them inactive instead.', removed });
         }
+        const clash = await codeClash(panel.code, req.valid.body.codes);
+        if (clash) return res.status(409).json({ error: `Test ${clash} already uses one of these codes`, code: 'code_in_use' });
         panel.set(req.valid.body);
         await panel.save();
         await auditReq(req, { action: 'panel.update', entity: 'panel', entityId: panel.code });

@@ -11,4 +11,6 @@ const FormSubmissionSchema = new mongoose.Schema({
     createdBy: { type: String },
 });
 
-export default mongoose.models.FormSubmission ?? mongoose.model('FormSubmission', FormSubmissionSchema);
+// Defined once: tests and the dev server may import this module more than once.
+const defineFormSubmission = () => mongoose.model('FormSubmission', FormSubmissionSchema);
+export default /** @type {ReturnType<typeof defineFormSubmission>} */ (mongoose.models.FormSubmission) ?? defineFormSubmission();

@@ -10,7 +10,7 @@ import { validate } from '../middleware/errors.js';
 import { auditReq } from '../audit.js';
 import { ROLES } from '../roles.js';
 import { normalizeBarcode } from '../orders/numbers.js';
-import { refreshOrderStatus } from './orders.js';
+import { refreshOrderStatus } from '../orders/status.ts';
 
 const objectId = z.string().refine((v) => mongoose.isValidObjectId(v), 'Invalid id');
 const collectSchema = z.object({ collectedAt: z.iso.datetime({ offset: true }).optional() });

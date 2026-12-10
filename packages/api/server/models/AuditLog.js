@@ -33,4 +33,6 @@ AuditLogSchema.pre(['updateOne', 'updateMany', 'findOneAndUpdate', 'deleteOne', 
     throw new Error('The audit log is append-only');
 });
 
-export default mongoose.models.AuditLog ?? mongoose.model('AuditLog', AuditLogSchema);
+// Defined once: tests and the dev server may import this module more than once.
+const defineAuditLog = () => mongoose.model('AuditLog', AuditLogSchema);
+export default /** @type {ReturnType<typeof defineAuditLog>} */ (mongoose.models.AuditLog) ?? defineAuditLog();

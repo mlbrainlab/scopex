@@ -132,6 +132,7 @@ function toForm(panel) {
         name: panel.name ?? '',
         color: panel.color ?? 1,
         containerType: panel.containerType ?? '',
+        codes: (panel.codes ?? []).join(', '),
         active: panel.active ?? true,
         analytes: (panel.analytes ?? []).map((a) => ({
             saved: true,
@@ -143,6 +144,7 @@ function toForm(panel) {
             required: a.required,
             active: a.active,
             loinc: a.loinc ?? '',
+            codes: (a.codes ?? []).join(', '),
             choices: (a.choices ?? []).join(', '),
             normalChoices: (a.normalChoices ?? []).join(', '),
             criticalLow: str(a.criticalLow),
@@ -163,6 +165,7 @@ function fromForm(form) {
         name: form.name,
         color: Number(form.color),
         containerType: form.containerType,
+        codes: list(form.codes),
         active: form.active,
         analytes: form.analytes.map((a) => ({
             key: a.key.trim(),
@@ -173,6 +176,7 @@ function fromForm(form) {
             required: a.required,
             active: a.active,
             loinc: a.loinc.trim(),
+            codes: list(a.codes),
             choices: a.type === 'choice' ? list(a.choices) : undefined,
             normalChoices: a.type === 'choice' ? list(a.normalChoices) : undefined,
             criticalLow: a.type === 'numeric' ? num(a.criticalLow) : undefined,
@@ -191,7 +195,7 @@ function fromForm(form) {
     };
 }
 
-const NEW_ANALYTE = { saved: false, key: '', label: '', type: 'numeric', unit: '', decimals: '', required: false, active: true, loinc: '', choices: '', normalChoices: '', criticalLow: '', criticalHigh: '', refRanges: [] };
+const NEW_ANALYTE = { saved: false, key: '', label: '', type: 'numeric', unit: '', decimals: '', required: false, active: true, loinc: '', codes: '', choices: '', normalChoices: '', criticalLow: '', criticalHigh: '', refRanges: [] };
 
 function PanelEditor({ panel, containers, onClose, onSaved }) {
     const [form, setForm] = useState(null);
@@ -296,6 +300,13 @@ function PanelEditor({ panel, containers, onClose, onSaved }) {
                             ))}
                         </div>
                     </fieldset>
+                    <div className="field">
+                        <label htmlFor="pe-codes">{t('catalogue.codes')}</label>
+                        <input id="pe-codes" className="input mono" value={form.codes} onChange={(e) => set('codes', e.target.value)} aria-describedby="pe-codes-help" />
+                        <span id="pe-codes-help" className="muted small">
+                            {t('catalogue.codesHelp')}
+                        </span>
+                    </div>
                     <label className="check-line">
                         <input type="checkbox" checked={form.active} onChange={(e) => set('active', e.target.checked)} />
                         {t('catalogue.orderable')}
@@ -337,6 +348,10 @@ function PanelEditor({ panel, containers, onClose, onSaved }) {
                             <div className="field">
                                 <label htmlFor={`a${i}-loinc`}>LOINC</label>
                                 <input id={`a${i}-loinc`} className="input mono" value={a.loinc} onChange={(e) => setAnalyte(i, 'loinc', e.target.value)} placeholder="718-7" />
+                            </div>
+                            <div className="field">
+                                <label htmlFor={`a${i}-codes`}>{t('catalogue.codes')}</label>
+                                <input id={`a${i}-codes`} className="input mono" value={a.codes} onChange={(e) => setAnalyte(i, 'codes', e.target.value)} title={t('catalogue.codesHelp')} />
                             </div>
                             {a.type === 'numeric' && (
                                 <>

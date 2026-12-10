@@ -2,7 +2,9 @@ import mongoose from 'mongoose';
 
 // Named sequences (accession numbers per day, patient numbers).
 const CounterSchema = new mongoose.Schema({ _id: String, seq: { type: Number, default: 0 } }, { versionKey: false });
-const Counter = mongoose.models.Counter ?? mongoose.model('Counter', CounterSchema);
+// Defined once: tests and the dev server may import this module more than once.
+const defineCounter = () => mongoose.model('Counter', CounterSchema);
+const Counter = /** @type {ReturnType<typeof defineCounter>} */ (mongoose.models.Counter) ?? defineCounter();
 
 // Atomically takes the next number. Runs outside any transaction on purpose:
 // a failed order leaves a gap, which is normal, instead of serialising every

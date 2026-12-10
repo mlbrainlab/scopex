@@ -6,9 +6,11 @@
 //
 // Exits with 1 when anything is wrong.
 import { argv, exit } from 'node:process';
-import { connectDb, disconnectDb } from '../server/db.js';
+import { connectDb, disconnectDb, settleBeforeExit } from '../server/db.js';
 import { audit } from '../server/audit.js';
 import { verifyAuditLog } from '../server/auditVerify.js';
+
+settleBeforeExit();
 
 const DESCRIBE = {
     edited: (p) => `row ${p.seq}: contents changed since it was written`,

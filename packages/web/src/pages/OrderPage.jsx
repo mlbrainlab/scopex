@@ -4,6 +4,7 @@ import { t } from '../i18n';
 import { cancelOrder, collectSpecimen, correctReport, errorMessage, fetchOrder, receiveSpecimen, rejectSpecimen } from '../lib/api';
 import { ageText, currentVersion, formatDateTime, formatDay, patientName, printedBarcode, releasedVersion, reportState, sexLabel } from '../lib/lis';
 import { authClient } from '../lib/auth';
+import OrderDocuments from '../components/OrderDocuments';
 import PanelTag from '../components/PanelTag';
 import ReasonDrawer from '../components/ReasonDrawer';
 import ResultEntryDrawer from '../components/ResultEntryDrawer';
@@ -305,6 +306,8 @@ export default function OrderPage() {
                     </tbody>
                 </table>
             </section>
+
+            <OrderDocuments order={order} isAdmin={session?.user.role === 'admin'} />
 
             <ResultEntryDrawer accession={order.accession} code={resultsFor} onClose={closeResults} onChanged={load} />
 

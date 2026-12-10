@@ -21,4 +21,6 @@ PatientSchema.pre('validate', function setSearch() {
     this.search = [this.familyName, this.givenName, this.mrn].filter(Boolean).join(' ').toLowerCase();
 });
 
-export default mongoose.models.Patient ?? mongoose.model('Patient', PatientSchema);
+// Defined once: tests and the dev server may import this module more than once.
+const definePatient = () => mongoose.model('Patient', PatientSchema);
+export default /** @type {ReturnType<typeof definePatient>} */ (mongoose.models.Patient) ?? definePatient();

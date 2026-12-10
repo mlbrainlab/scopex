@@ -27,6 +27,9 @@ const AnalyteSchema = new mongoose.Schema(
         choices: [String],
         normalChoices: [String],
         loinc: String,
+        // Other codes for this analyte (an instrument's, a result file's, an
+        // earlier system's), matched without regard to case by importers.
+        codes: [String],
         required: { type: Boolean, default: false },
         refRanges: [RefRangeSchema],
         criticalLow: Number,
@@ -43,6 +46,8 @@ const PanelSchema = new mongoose.Schema(
         name: { type: String, required: true },
         color: { type: Number, min: 1, max: 6, default: 1 },
         containerType: { type: String, required: true },
+        // Other codes for this panel, as for analytes.
+        codes: [String],
         active: { type: Boolean, default: true },
         example: { type: Boolean, default: false },
         analytes: [AnalyteSchema],
@@ -50,4 +55,6 @@ const PanelSchema = new mongoose.Schema(
     { timestamps: true, versionKey: false },
 );
 
-export default mongoose.models.Panel ?? mongoose.model('Panel', PanelSchema);
+// Defined once: tests and the dev server may import this module more than once.
+const definePanel = () => mongoose.model('Panel', PanelSchema);
+export default /** @type {ReturnType<typeof definePanel>} */ (mongoose.models.Panel) ?? definePanel();

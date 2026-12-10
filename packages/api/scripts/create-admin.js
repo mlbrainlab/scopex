@@ -8,8 +8,10 @@
 import { createInterface } from 'node:readline/promises';
 import { stdin, stdout, env, exit } from 'node:process';
 import { getAuth } from '../server/auth.js';
-import { disconnectDb } from '../server/db.js';
+import { disconnectDb, settleBeforeExit } from '../server/db.js';
 import { audit } from '../server/audit.js';
+
+settleBeforeExit();
 
 async function ask(rl, question, { hidden = false } = {}) {
     if (!hidden) return (await rl.question(question)).trim();

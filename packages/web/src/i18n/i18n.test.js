@@ -38,6 +38,14 @@ test('keys built at runtime exist for every value', () => {
         specimen: ['collected', 'received'],
         order: ['notFound', 'loadError'],
         role: ['technician', 'verifier', 'admin', 'technician.description', 'verifier.description', 'admin.description'],
+        'import.field': ['ignore', 'accession', 'panel', 'code', 'value', 'unit', 'mrn', 'familyName', 'givenName', 'dob', 'sex', 'phone', 'panels', 'priority', 'clinician', 'notes', 'externalId'],
+        'import.status': ['ready', 'warning', 'skip', 'error', 'imported', 'skipped', 'failed'],
+        'import.kind': ['results', 'orders', 'results.help', 'orders.help'],
+        'import.step': ['file', 'map', 'preview', 'done'],
+        'import.layout': ['wide', 'long', 'wide.help', 'long.help'],
+        'import.dateFormat': ['YYYY-MM-DD', 'DD/MM/YYYY', 'MM/DD/YYYY'],
+        'import.fileError': ['unsupported', 'unreadable', 'empty'],
+        'import.patient': ['new', 'existing'],
         'audit.problem': ['edited', 'link', 'missing', 'repeated', 'start', 'earlier', 'unchained', 'expected_changed', 'expected_missing'],
     };
     for (const [prefix, values] of Object.entries(families)) for (const v of values) expect(en, `${prefix}.${v}`).toHaveProperty([`${prefix}.${v}`]);

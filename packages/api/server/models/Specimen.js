@@ -28,4 +28,6 @@ const SpecimenSchema = new mongoose.Schema(
     { timestamps: true, versionKey: false },
 );
 
-export default mongoose.models.Specimen ?? mongoose.model('Specimen', SpecimenSchema);
+// Defined once: tests and the dev server may import this module more than once.
+const defineSpecimen = () => mongoose.model('Specimen', SpecimenSchema);
+export default /** @type {ReturnType<typeof defineSpecimen>} */ (mongoose.models.Specimen) ?? defineSpecimen();

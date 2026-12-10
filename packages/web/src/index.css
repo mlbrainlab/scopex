@@ -1468,6 +1468,16 @@ textarea.input {
     gap: 4px 14px;
 }
 
+.text-link,
+.text-link:visited {
+    color: var(--accent);
+    text-decoration: none;
+}
+.text-link:hover,
+.text-link:focus-visible {
+    text-decoration: underline;
+}
+
 .crumbs {
     font-size: 13px;
     color: var(--text-secondary);
@@ -2282,6 +2292,10 @@ fieldset.field legend,
     user-select: all;
 }
 
+.hash-text {
+    font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
 .audit-problems {
     margin: 0;
     padding-left: 20px;
@@ -2321,4 +2335,41 @@ fieldset.field legend,
 
 .login-card .stack p {
     margin: 0;
+}
+
+/* ---------- Imports ---------- */
+
+.steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    margin: 0 0 16px;
+    padding: 0;
+    list-style: none;
+    color: var(--text-secondary);
+    font-size: 14px;
+}
+.steps .current {
+    color: var(--text-primary);
+    font-weight: 600;
+}
+.table-scroll {
+    overflow-x: auto;
+}
+.table-scroll .select {
+    min-width: 180px;
+}
+progress {
+    width: 100%;
+    height: 8px;
+    accent-color: var(--accent);
+}
+.documents-add {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 20px;
+    border-top: 1px solid var(--border);
+}
+.documents-add .field {
+    flex: 1 1 240px;
 }

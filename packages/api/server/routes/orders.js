@@ -3,15 +3,16 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import Order, { ORDER_STATUSES } from '../models/Order.js';
 import Patient from '../models/Patient.js';
-import Panel from '../models/Panel.js';
 import Specimen from '../models/Specimen.js';
 import Report, { releasedVersion } from '../models/Report.js';
+import Attachment from '../models/Attachment.js';
 import { getSettings } from '../models/Settings.js';
 import { actorOf, requireAuth, requireRole } from '../middleware/session.js';
 import { validate } from '../middleware/errors.js';
 import { auditReq } from '../audit.js';
 import { ROLES } from '../roles.js';
-import { barcodeFor, nextAccession } from '../orders/numbers.js';
+import { createOrder } from '../orders/create.ts';
+import { Problem, handle } from '../problem.ts';
 import { buildPatient, patientSchema, publicPatient } from './patients.js';
 
 const objectId = z.string().refine((v) => mongoose.isValidObjectId(v), 'Invalid id');
@@ -42,33 +43,6 @@ const cancelSchema = z.object({ reason: z.string().trim().min(1).max(300) });
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const patientSummary = { mrn: 1, familyName: 1, givenName: 1, dob: 1, sex: 1 };
-
-// Collections must exist before they're written inside a transaction.
-let collectionsReady;
-const ensureCollections = () => (collectionsReady ??= Promise.all([Patient.init(), Order.init(), Specimen.init()]));
-
-// The order's status follows its specimens and results:
-// - completed once every test has released results, except tests whose
-//   specimen was rejected (at least one test must be released);
-// - in progress once any specimen has arrived;
-// - ordered before that.
-// A correction reopens a completed order until it is released again.
-// Cancelled orders stay cancelled.
-export async function refreshOrderStatus(orderId) {
-    const order = await Order.findById(orderId, { status: 1, panels: 1 }).lean();
-    if (!order || order.status === 'cancelled') return;
-    const [specimens, reports] = await Promise.all([
-        Specimen.find({ order: orderId }, { status: 1, panelCodes: 1 }).lean(),
-        Report.find({ order: orderId }, { 'panel.code': 1, status: 1 }).lean(),
-    ]);
-    const rejected = new Set(specimens.filter((s) => s.status === 'rejected').flatMap((s) => s.panelCodes));
-    const released = new Set(reports.filter((r) => r.status === 'released').map((r) => r.panel.code));
-    const open = order.panels.filter((p) => !rejected.has(p.code) && !released.has(p.code));
-    let status = 'ordered';
-    if (released.size && !open.length) status = 'completed';
-    else if (specimens.some((s) => s.status === 'received')) status = 'in_progress';
-    if (status !== order.status) await Order.updateOne({ _id: orderId, status: { $ne: 'cancelled' } }, { $set: { status } });
-}
 
 export async function orderDetail(accession) {
     const order = await Order.findOne({ accession }).lean();
@@ -154,76 +128,37 @@ export function ordersRouter() {
         );
     });
 
-    router.post('/', requireRole(...ROLES), validate(createSchema), async (req, res) => {
-        const body = req.valid.body;
-        const codes = [...new Set(body.panels)];
-        const panels = await Panel.find({ code: { $in: codes }, active: true }).lean();
-        if (panels.length !== codes.length) {
-            const found = new Set(panels.map((p) => p.code));
-            return res.status(400).json({ error: 'Unknown or inactive panel', panels: codes.filter((c) => !found.has(c)) });
-        }
-        panels.sort((a, b) => codes.indexOf(a.code) - codes.indexOf(b.code));
-
-        let patient;
-        if (body.patientId) {
-            patient = await Patient.findById(body.patientId);
-            if (!patient) return res.status(400).json({ error: 'Unknown patient' });
-        } else {
-            patient = await buildPatient(body.patient, req);
-        }
-
-        const settings = await getSettings();
-        // Numbers are taken outside the transaction (see Counter.js); a failure leaves a gap.
-        const accession = await nextAccession(settings.timezone);
-
-        // One specimen per container type, in the order the panels were picked.
-        const containers = new Map();
-        for (const p of panels) {
-            if (!containers.has(p.containerType)) containers.set(p.containerType, []);
-            containers.get(p.containerType).push(p.code);
-        }
-
-        await ensureCollections();
-        const session = await mongoose.startSession();
-        let order;
-        try {
-            await session.withTransaction(async () => {
-                if (patient.isNew) await patient.save({ session });
-                [order] = await Order.create(
-                    [
-                        {
-                            accession,
-                            patient: patient._id,
-                            panels: panels.map((p) => ({ code: p.code, name: p.name, color: p.color })),
-                            clinician: body.clinician,
-                            priority: body.priority,
-                            notes: body.notes,
-                            createdBy: actorOf(req),
-                        },
-                    ],
-                    { session },
-                );
-                let index = 0;
-                await Specimen.create(
-                    [...containers].map(([containerType, panelCodes]) => {
-                        index += 1;
-                        return { barcode: barcodeFor(accession, index), order: order._id, accession, index, containerType, panelCodes };
-                    }),
-                    { session, ordered: true },
-                );
+    router.post(
+        '/',
+        requireRole(...ROLES),
+        validate(createSchema),
+        handle(async (req, res) => {
+            const body = req.valid.body;
+            const codes = [...new Set(body.panels)];
+            let patient;
+            if (body.patientId) {
+                patient = await Patient.findById(body.patientId);
+                if (!patient) throw new Problem(400, 'unknown_patient', 'Unknown patient');
+            } else {
+                patient = await buildPatient(body.patient, actorOf(req));
+            }
+            const accession = await createOrder({
+                patient,
+                panels: codes,
+                clinician: body.clinician,
+                priority: body.priority,
+                notes: body.notes,
+                actor: actorOf(req),
             });
-        } finally {
-            await session.endSession();
-        }
-
-        await auditReq(req, {
-            action: 'order.create',
-            entity: 'order',
-            entityId: accession,
-            details: { panels: codes, priority: body.priority, newPatient: !body.patientId },
-        });
-        res.status(201).json(await orderDetail(accession));
-    });
+            await auditReq(req, {
+                action: 'order.create',
+                entity: 'order',
+                entityId: accession,
+                details: { panels: codes, priority: body.priority, newPatient: !body.patientId },
+            });
+            res.status(201).json(await orderDetail(accession));
+        }),
+    );
 
     router.get('/:accession', requireAuth, async (req, res) => {
         const detail = await orderDetail(req.params.accession);
@@ -238,6 +173,10 @@ export function ordersRouter() {
         const detail = await orderDetail(req.params.accession);
         if (!detail) return res.status(404).json({ error: 'Not found' });
         const report = printableReport(detail, await getSettings());
+        // Documents attached to the order, listed (not reproduced) on the report.
+        report.attachments = (await Attachment.find({ order: detail.order._id, 'removed.at': { $exists: false } }, { filename: 1, panelCode: 1, uploadedAt: 1 }).sort({ uploadedAt: 1 }).lean()).map(
+            (a) => ({ filename: a.filename, panelCode: a.panelCode, uploadedAt: a.uploadedAt }),
+        );
         await auditReq(req, {
             action: 'report.open',
             entity: 'order',

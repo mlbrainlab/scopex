@@ -6,8 +6,10 @@
 //   docker compose run --rm app npm run reset-2fa -- someone@lab.example
 import { argv, exit } from 'node:process';
 import { getAuth, resetTwoFactor } from '../server/auth.js';
-import { disconnectDb } from '../server/db.js';
+import { disconnectDb, settleBeforeExit } from '../server/db.js';
 import { audit } from '../server/audit.js';
+
+settleBeforeExit();
 
 const email = (argv[2] ?? '').trim().toLowerCase();
 if (!email) {

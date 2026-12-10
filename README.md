@@ -14,6 +14,8 @@ What works today:
 - Patients, orders with accession numbers, specimens with Code 128 barcode labels printed from the browser, and scan-to-receive
 - Result entry with L/H/LL/HH/A flags, review by a second person before release, and corrections as new versions that never overwrite a released one
 - Printable patient report, marked when it was corrected
+- Import from CSV or Excel: results for existing orders (matched by accession or barcode, merged into drafts) and new patients with orders in bulk, with a preview of every row before anything changes and a history of past imports ([sample files](docs/samples/))
+- PDF attachments on orders, such as referrals or an outside lab's report, listed on the patient report
 - Dashboard of tests ordered, results released and turnaround; old free-text reports stay read-only under "Legacy reports"
 - Two-factor sign-in (authenticator app plus backup codes), required for verifiers and admins
 - Tamper-evident audit log of sign-ins and of every read and write of patient data, with an integrity check ([design](docs/audit-log.md))
