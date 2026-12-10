@@ -2,7 +2,7 @@
 //
 //   npm run create-admin
 //   ADMIN_EMAIL=a@lab.example ADMIN_NAME="Lab Admin" ADMIN_PASSWORD=... npm run create-admin
-//   docker compose run --rm app node scripts/create-admin.js
+//   docker compose run --rm app npm run create-admin
 //
 // Without the environment variables it asks interactively.
 import { createInterface } from 'node:readline/promises';

@@ -1,0 +1,13 @@
+{
+  // Compiles the API (TypeScript and the existing JavaScript) to dist/ for
+  // Docker and Vercel, rewriting ./x.ts imports to ./x.js. Development and
+  // tests run the source directly.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": ".",
+    "outDir": "dist"
+  },
+  "include": ["server", "scripts", "server.js"],
+  "exclude": ["**/*.test.js", "**/*.test.ts", "server/test-helpers.js"]
+}

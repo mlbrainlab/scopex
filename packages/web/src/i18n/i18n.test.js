@@ -15,7 +15,7 @@ function sourceFiles(dir) {
 
 test('every UI text key used in the app exists', () => {
     const missing = [];
-    for (const file of sourceFiles(path.resolve('src'))) {
+    for (const file of sourceFiles(path.resolve(import.meta.dirname, '..'))) {
         const text = readFileSync(file, 'utf8');
         for (const [, key] of text.matchAll(/\bt\(\s*'([a-zA-Z][\w.]*)'/g)) if (!(key in en)) missing.push(`${key} (${path.basename(file)})`);
     }

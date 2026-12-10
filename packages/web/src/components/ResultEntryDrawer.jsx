@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n';
 import { errorMessage, fetchReport, saveReport, submitReport } from '../lib/api';
 import { currentVersion, formatDateTime, patientName, reportState } from '../lib/lis';
-import { flagFor, isCritical, pickRange, rangeText } from '../../shared/flags.js';
+import { flagFor, isCritical, pickRange, rangeText } from '@scopex/shared/flags';
 import Drawer from './Drawer';
 import FlagBadge from './FlagBadge';
 import ResultsTable from './ResultsTable';

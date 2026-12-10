@@ -14,9 +14,12 @@ Thanks for helping build an open lab information system. This page covers how to
 See [Development](README.md#development) in the README. Before opening a pull request, run:
 
 ```bash
+npm run typecheck
 npm test
 npm run build
 ```
+
+New files are TypeScript (`.ts`, or `.tsx` for React components). When you change an existing JavaScript file substantially, converting it is welcome but not required.
 
 ## Pull requests
 

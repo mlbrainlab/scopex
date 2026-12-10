@@ -1,5 +1,7 @@
 node_modules
+**/node_modules
 build
+**/dist
 data
 uploads
 coverage
@@ -10,3 +12,6 @@ coverage
 .env.*
 !.env.example
 *.log
+**/*.test.js
+**/*.test.jsx
+**/*.test.ts

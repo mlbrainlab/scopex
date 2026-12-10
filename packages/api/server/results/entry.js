@@ -1,4 +1,4 @@
-import { flagFor, parseNumber, pickRange } from '../../shared/flags.js';
+import { flagFor, parseNumber, pickRange } from '@scopex/shared/flags';
 
 // Turns typed results into stored values for one panel: each value carries
 // its unit, reference range, critical limits and flag as they are now.

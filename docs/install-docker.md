@@ -42,7 +42,7 @@ docker compose ps
 ## 3. Create the first admin
 
 ```bash
-docker compose run --rm app node scripts/create-admin.js
+docker compose run --rm app node packages/api/scripts/create-admin.js
 ```
 
 It asks for an email, name and password. Then open `BETTER_AUTH_URL` in a browser and sign in. Add the rest of your staff from the **Users** page; there is no public sign-up.

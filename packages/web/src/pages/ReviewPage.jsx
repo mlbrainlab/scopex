@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { t } from '../i18n';
 import { errorMessage, fetchReport, sendBackReport, verifyReport } from '../lib/api';
 import { ageText, currentVersion, formatDateTime, formatDay, formatFullDateTime, patientName, reportState, sexLabel } from '../lib/lis';
-import { isCritical } from '../../shared/flags.js';
+import { isCritical } from '@scopex/shared/flags';
 import ReasonDrawer from '../components/ReasonDrawer';
 import ResultsTable from '../components/ResultsTable';
 import StatusBadge from '../components/StatusBadge';

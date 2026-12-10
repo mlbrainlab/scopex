@@ -1,0 +1,8 @@
+{
+  // Type-checks the shared code and its tests.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["src", "vitest.config.ts"]
+}
