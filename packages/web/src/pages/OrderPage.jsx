@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { t } from '../i18n';
 import { cancelOrder, collectSpecimen, correctReport, errorMessage, fetchOrder, receiveSpecimen, rejectSpecimen } from '../lib/api';
-import { ageText, currentVersion, formatDateTime, formatDay, patientName, printedBarcode, releasedVersion, reportState, sexLabel } from '../lib/lis';
+import { ageText, currentVersion, formatDate, formatDateTime, formatDay, patientName, printedBarcode, releasedVersion, reportState, sexLabel } from '../lib/lis';
 import { authClient } from '../lib/auth';
 import OrderDocuments from '../components/OrderDocuments';
 import PanelTag from '../components/PanelTag';
@@ -97,7 +97,7 @@ export default function OrderPage() {
                         <StatusBadge status={order.status} />
                         {order.priority === 'urgent' && <span className="urgent">{t('order.urgent')}</span>}
                     </h1>
-                    <p className="page-lede">{t('order.orderedBy', { name: order.createdBy?.name ?? '—', when: formatDateTime(order.createdAt) })}</p>
+                    <p className="page-lede">{t('order.orderedBy', { name: order.createdBy?.name ?? '—', when: (imported ? formatDate : formatDateTime)(order.createdAt) })}</p>
                 </div>
                 <div className="header-actions">
                     {!cancelled && order.status !== 'completed' && !anyReleased && (
@@ -223,7 +223,7 @@ export default function OrderPage() {
                                     <StatusBadge status={s.status} />
                                 </td>
                                 <td className="hide-sm small">
-                                    <SpecimenHistory specimen={s} />
+                                    <SpecimenHistory specimen={s} imported={Boolean(imported)} />
                                 </td>
                                 <td className="cell-action">
                                     {!cancelled && (
@@ -352,7 +352,7 @@ function ResultProgress({ report, specimen }) {
         !report && specimen?.status !== 'received' && t(specimen?.status === 'rejected' ? 'results.specimenRejectedShort' : 'results.waitingForSpecimen'),
         v && v.n > 1 && t('results.version', { n: v.n }),
         v?.submittedAt && t('results.enteredBy', { name: v.enteredBy?.name ?? '—', when: formatDateTime(v.submittedAt) }),
-        released && t('results.verifiedBy', { name: released.verifiedBy?.name ?? '—', when: formatDateTime(released.verifiedAt) }),
+        released && t('results.verifiedBy', { name: released.verifiedBy?.name ?? '—', when: (released.source?.kind === 'historical' ? formatDate : formatDateTime)(released.verifiedAt) }),
     ].filter(Boolean);
     return lines.length ? (
         <ul className="history">
@@ -365,10 +365,11 @@ function ResultProgress({ report, specimen }) {
     );
 }
 
-function SpecimenHistory({ specimen: s }) {
+function SpecimenHistory({ specimen: s, imported }) {
+    // Imported specimens have a day, but no time and no one who handled them here.
     const steps = [
-        s.collectedAt && t('specimen.collectedBy', { name: s.collectedBy?.name ?? '—', when: formatDateTime(s.collectedAt) }),
-        s.receivedAt && t('specimen.receivedBy', { name: s.receivedBy?.name ?? '—', when: formatDateTime(s.receivedAt) }),
+        s.collectedAt && (imported ? t('specimen.collectedOn', { when: formatDate(s.collectedAt) }) : t('specimen.collectedBy', { name: s.collectedBy?.name ?? '—', when: formatDateTime(s.collectedAt) })),
+        s.receivedAt && !imported && t('specimen.receivedBy', { name: s.receivedBy?.name ?? '—', when: formatDateTime(s.receivedAt) }),
         s.rejectedAt && t('specimen.rejectedBy', { name: s.rejectedBy?.name ?? '—', when: formatDateTime(s.rejectedAt), reason: s.rejectReason }),
         s.labelsPrinted > 0 && t('specimen.labelsPrinted', { count: s.labelsPrinted }),
     ].filter(Boolean);

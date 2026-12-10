@@ -38,7 +38,8 @@ const listQuery = z.object({
     q: z.string().trim().max(100).optional(),
     from: z.iso.date().optional(),
     to: z.iso.date().optional(),
-    // Records imported from an earlier system are left out unless asked for.
+    // Completed records imported from an earlier system are left out unless
+    // asked for; asked for, they are listed whatever the status filter says.
     historical: z.enum(['0', '1']).default('0'),
 });
 
@@ -85,6 +86,7 @@ function printableReport(detail, settings) {
                 verifiedBy: version.verifiedBy,
                 verifiedAt: version.verifiedAt,
                 correctionReason: version.correctionReason,
+                source: version.source?.kind,
             },
             corrected: Boolean(version && version.n > 1),
             originalReleasedAt: version && version.n > 1 ? firstRelease?.verifiedAt : undefined,
@@ -99,8 +101,10 @@ export function ordersRouter() {
 
     router.get('/', requireAuth, validate(listQuery, 'query'), async (req, res) => {
         const { status, q, from, to, historical } = req.valid.query;
-        const filter = historical === '1' ? {} : { source: { $ne: 'historical' } };
-        if (status.length) filter.status = { $in: status };
+        const filter = {};
+        const all = [];
+        if (status.length) all.push(historical === '1' ? { $or: [{ status: { $in: status } }, { source: 'historical' }] } : { status: { $in: status } });
+        if (historical !== '1') all.push({ $nor: [{ source: 'historical', status: 'completed' }] });
         if (from || to) {
             filter.createdAt = {};
             if (from) filter.createdAt.$gte = new Date(`${from}T00:00:00`);
@@ -110,8 +114,9 @@ export function ordersRouter() {
             const ids = await Patient.find({ $or: [{ mrn: q }, { search: { $regex: escapeRegex(q.toLowerCase()) } }] }, { _id: 1 })
                 .limit(500)
                 .lean();
-            filter.$or = [{ accession: { $regex: escapeRegex(q) } }, { patient: { $in: ids.map((p) => p._id) } }];
+            all.push({ $or: [{ accession: { $regex: escapeRegex(q) } }, { patient: { $in: ids.map((p) => p._id) } }] });
         }
+        if (all.length) filter.$and = all;
         const orders = await Order.find(filter).sort({ createdAt: -1 }).limit(500).lean();
         const orderIds = orders.map((o) => o._id);
         const [patients, specimens] = await Promise.all([

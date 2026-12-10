@@ -81,7 +81,7 @@ describe('historical records', () => {
         expect(order.createdAt.toISOString()).toBe('2019-03-05T17:00:00.000Z');
         expect(order.panels.map((p) => p.code)).toEqual(['CBC', 'CULT']);
         const specimens = await Specimen.find({ order: order._id }).lean();
-        expect(specimens.every((s) => s.status === 'received' && s.receivedAt.toISOString() === '2019-03-05T17:00:00.000Z')).toBe(true);
+        expect(specimens.every((s) => s.status === 'received' && s.receivedAt.toISOString() === '2019-03-05T17:00:00.000Z' && s.collectedAt.toISOString() === '2019-03-05T17:00:00.000Z')).toBe(true);
 
         const cbc = await Report.findOne({ order: order._id, 'panel.code': 'CBC' }).lean();
         expect(cbc).toMatchObject({ status: 'released' });
@@ -192,6 +192,10 @@ describe('where historical records show', () => {
         expect(list.body.some((o) => o.accession === order.accession)).toBe(false);
         const all = await agents.technician.get('/api/v1/orders?historical=1&q=190305');
         expect(all.body.map((o) => o.accession)).toContain(order.accession);
+        // Asked for, they show whatever the status filter.
+        const open = await agents.technician.get('/api/v1/orders?historical=1&status=ordered,in_progress');
+        expect(open.body.map((o) => o.accession)).toContain(order.accession);
+        expect(open.body.every((o) => o.source === 'historical' || ['ordered', 'in_progress'].includes(o.status))).toBe(true);
 
         const detail = await agents.technician.get(`/api/v1/orders/${order.accession}`);
         expect(detail.body.imported).toMatchObject({ externalId: 'OLD-1', fileName: 'records.csv', importedBy: 'Test admin' });
@@ -208,6 +212,9 @@ describe('where historical records show', () => {
         const report = await Report.findOne({ order: order._id }).lean();
         expect(report.status).toBe('draft');
         expect(report.versions).toHaveLength(2);
+        // Open again, so it is on the worklist.
+        const list = await agents.technician.get('/api/v1/orders');
+        expect(list.body.map((o) => o.accession)).toContain(order.accession);
     });
 });
 
@@ -229,4 +236,19 @@ test('the sample historical file imports, and again adds nothing', async () => {
     });
     const again = await runHistorical(text, { name: 'historical-records.csv', meta });
     expect(again.items.map((o) => o.code)).toEqual(['duplicate_external_id', 'duplicate_external_id', 'future_date']);
+});
+
+// On Vercel, the preview and import often reach an instance that never saw
+// the upload: the items are read again from the kept file.
+test('items are read again from the kept file when not in memory', async () => {
+    const rows = [['OLD-40', '000340', 'Coldstart', 'Jo', '1970-01-01', 'F', '2019-05-01', '', '', 'CBC', 'Hemoglobin', '13', 'g/dL', '', '']];
+    const start = await upload(agents.admin, csv(rows), { name: 'cold.csv' });
+    expect(start.status).toBe(201);
+    for (let i = 0; i < 3; i++) expect((await upload(agents.admin, csv(rows), { name: `push-${i}.csv` })).status).toBe(201);
+    const id = start.body.batch._id;
+    const preview = await agents.admin.post(`/api/v1/imports/${id}/preview`).send({ start: 0, count: 1 });
+    expect(preview.body.items).toMatchObject([{ status: 'ready', rows: [2] }]);
+    const done = await agents.admin.post(`/api/v1/imports/${id}/commit`).send({ start: 0, count: 1 });
+    expect(done.body.items).toMatchObject([{ status: 'imported' }]);
+    expect(await Order.countDocuments({ externalId: 'OLD-40' })).toBe(1);
 });

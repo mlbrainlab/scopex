@@ -41,6 +41,14 @@ export function formatDateTime(value) {
     return Number.isNaN(d.getTime()) ? '—' : dateTimeFmt.format(d);
 }
 
+// The day only: for imported records, whose times the earlier system didn't give.
+const dateFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+export function formatDate(value) {
+    if (!value) return '—';
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? '—' : dateFmt.format(d);
+}
+
 // With the year, for anything kept (the patient report) or possibly old.
 const fullDateTimeFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 export function formatFullDateTime(value) {

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { t } from '../i18n';
 import { fetchPatientReport, markReportPrinted } from '../lib/api';
-import { ageText, formatDay, formatFullDateTime, patientName, sexLabel } from '../lib/lis';
+import { ageText, formatDate, formatDay, formatFullDateTime, patientName, sexLabel } from '../lib/lis';
 import { rangeText } from '@scopex/shared/flags';
 
 // The patient report: released results only, laid out for A4 or Letter.
@@ -89,11 +89,11 @@ export default function PatientReportPage() {
                         </div>
                         <div>
                             <dt>{t('report.collected')}</dt>
-                            <dd>{formatFullDateTime(collected)}</dd>
+                            <dd>{(imported ? formatDate : formatFullDateTime)(collected)}</dd>
                         </div>
                         <div>
                             <dt>{t('report.received')}</dt>
-                            <dd>{formatFullDateTime(received)}</dd>
+                            <dd>{(imported ? formatDate : formatFullDateTime)(received)}</dd>
                         </div>
                     </dl>
                 </section>
@@ -143,7 +143,7 @@ export default function PatientReportPage() {
                             {t('report.verifiedLine', {
                                 entered: version.enteredBy?.name ?? '—',
                                 verified: version.verifiedBy?.name ?? '—',
-                                when: formatFullDateTime(version.verifiedAt),
+                                when: (version.source === 'historical' ? formatDate : formatFullDateTime)(version.verifiedAt),
                             })}
                         </p>
                     </section>
