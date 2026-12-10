@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { ageInDays, flagFor, parseNumber, pickRange, rangeText } from './flags.js';
+import { ageInDays, flagFor, parseMeasurement, parseNumber, pickRange, rangeText } from './flags.js';
 
 const ADULT = 18 * 365;
 const hb = {
@@ -76,6 +76,42 @@ describe('flagFor', () => {
         expect(flagFor(blood, 'Absent')).toBe('N');
         expect(flagFor(blood, 'Present')).toBe('A');
         expect(flagFor({ type: 'choice', choices: ['A', 'B'] }, 'B')).toBeNull();
+    });
+});
+
+describe('bounds such as <5 and >1000', () => {
+    const range = { low: 12, high: 15.5 };
+    test('are read with or without a space, and with ≤ and ≥', () => {
+        expect(parseMeasurement('<5')).toEqual({ num: 5, comparator: '<' });
+        expect(parseMeasurement('> 1000')).toEqual({ num: 1000, comparator: '>' });
+        expect(parseMeasurement('≤0,5')).toEqual({ num: 0.5, comparator: '<=' });
+        expect(parseMeasurement('>=7')).toEqual({ num: 7, comparator: '>=' });
+        expect(parseMeasurement('12')).toEqual({ num: 12, comparator: null });
+        expect(parseMeasurement('<')).toBeNull();
+        expect(parseMeasurement('<<5')).toBeNull();
+        expect(parseMeasurement('about 5')).toBeNull();
+    });
+
+    test('are flagged only when every value they allow gets the same flag', () => {
+        expect(flagFor(hb, '<12', range)).toBe('L');
+        expect(flagFor(hb, '<=12', range)).toBeNull();
+        expect(flagFor(hb, '<11.9', range)).toBe('L');
+        expect(flagFor(hb, '<7', range)).toBe('LL');
+        expect(flagFor(hb, '<14', range)).toBeNull();
+        expect(flagFor(hb, '>15.5', range)).toBe('H');
+        expect(flagFor(hb, '>=15.5', range)).toBeNull();
+        expect(flagFor(hb, '>20', range)).toBe('HH');
+        expect(flagFor(hb, '>13', range)).toBeNull();
+    });
+
+    test('are normal when the range has only the limit they fall within', () => {
+        const upperOnly = { type: 'numeric' };
+        expect(flagFor(upperOnly, '<5', { high: 10 })).toBe('N');
+        expect(flagFor(upperOnly, '<10', { high: 10 })).toBe('N');
+        expect(flagFor(upperOnly, '<=10', { high: 10 })).toBe('N');
+        expect(flagFor(upperOnly, '>5', { high: 10 })).toBeNull();
+        expect(flagFor({ type: 'numeric', criticalLow: 1 }, '<5', { high: 10 })).toBeNull();
+        expect(flagFor(upperOnly, '>40', { low: 30 })).toBe('N');
     });
 });
 

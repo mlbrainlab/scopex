@@ -13,6 +13,8 @@ const ValueSchema = new mongoose.Schema(
         type: String,
         value: String,
         num: Number,
+        // For a bound such as "<5": num is 5 and comparator '<'.
+        comparator: { type: String, enum: ['<', '<=', '>', '>='] },
         unit: String,
         refRange: { _id: false, low: Number, high: Number, text: String },
         criticalLow: Number,

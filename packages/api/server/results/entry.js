@@ -1,4 +1,4 @@
-import { flagFor, parseNumber, pickRange } from '@scopex/shared/flags';
+import { flagFor, parseMeasurement, pickRange } from '@scopex/shared/flags';
 
 // Turns typed results into stored values for one panel: each value carries
 // its unit, reference range, critical limits and flag as they are now.
@@ -20,10 +20,12 @@ export function buildValues(panel, raw, patient) {
             continue;
         }
         const range = a.type === 'numeric' ? pickRange(a.refRanges, patient) : null;
-        let num;
+        // A numeric result is a number or a bound such as "<5"; a bound
+        // stores its limit in num and its comparator beside it.
+        let measured;
         if (a.type === 'numeric') {
-            num = parseNumber(value);
-            if (num == null) invalid.push(a.key);
+            measured = parseMeasurement(value);
+            if (!measured) invalid.push(a.key);
         }
         if (a.type === 'choice' && a.choices?.length && !a.choices.includes(value)) invalid.push(a.key);
         values.push({
@@ -31,7 +33,8 @@ export function buildValues(panel, raw, patient) {
             label: a.label,
             type: a.type,
             value,
-            num: num ?? undefined,
+            num: measured?.num ?? undefined,
+            comparator: measured?.comparator ?? undefined,
             unit: a.unit || undefined,
             refRange: range ? { low: range.low, high: range.high, text: range.text } : undefined,
             criticalLow: a.criticalLow ?? undefined,

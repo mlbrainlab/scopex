@@ -77,16 +77,51 @@ export function parseNumber(raw: unknown): number | null {
 
 const isBlank = (v: unknown): boolean => v == null || String(v).trim() === '';
 
+export type Comparator = '<' | '<=' | '>' | '>=';
+
+// A numeric result: a plain number, or a bound such as "<5" or ">1000" when
+// the true value is outside what the method measures.
+export interface Measurement {
+    num: number;
+    comparator: Comparator | null;
+}
+
+const COMPARATORS: Record<string, Comparator> = { '<': '<', '<=': '<=', '≤': '<=', '>': '>', '>=': '>=', '≥': '>=' };
+
+export function parseMeasurement(raw: unknown): Measurement | null {
+    const plain = parseNumber(raw);
+    if (plain != null) return { num: plain, comparator: null };
+    const m = /^(<=|>=|<|>|≤|≥)\s*(.+)$/.exec(String(raw ?? '').trim());
+    const num = m ? parseNumber(m[2]) : null;
+    return m && num != null ? { num, comparator: COMPARATORS[m[1]!]! } : null;
+}
+
+// Flags a numeric result. A bound is only flagged when every value it allows
+// gets the same flag: "<5" is low when the low limit is 5 or more, but has no
+// flag when the range is 3–10.
+function numericFlag(analyte: FlaggableAnalyte, { num, comparator }: Measurement, range: Maybe<RefRange>): Flag | null {
+    const lo = comparator === '>' || comparator === '>=' ? num : comparator ? -Infinity : num;
+    const hi = comparator === '<' || comparator === '<=' ? num : comparator ? Infinity : num;
+    const loOpen = comparator === '>';
+    const hiOpen = comparator === '<';
+    const allBelow = (x: number) => hi < x || (hi === x && hiOpen);
+    const allAbove = (x: number) => lo > x || (lo === x && loOpen);
+    const { criticalLow, criticalHigh } = analyte;
+    const low = range?.low;
+    const high = range?.high;
+    if (criticalLow != null && allBelow(criticalLow)) return 'LL';
+    if (criticalHigh != null && allAbove(criticalHigh)) return 'HH';
+    if (low != null && allBelow(low)) return 'L';
+    if (high != null && allAbove(high)) return 'H';
+    const within = [low, criticalLow].every((x) => x == null || lo >= x) && [high, criticalHigh].every((x) => x == null || hi <= x);
+    return within && (low != null || high != null) ? 'N' : null;
+}
+
 export function flagFor(analyte: FlaggableAnalyte, value: unknown, range?: Maybe<RefRange>): Flag | null {
     if (isBlank(value)) return null;
     if (analyte.type === 'numeric') {
-        const n = parseNumber(value);
-        if (n == null) return null;
-        if (analyte.criticalLow != null && n < analyte.criticalLow) return 'LL';
-        if (analyte.criticalHigh != null && n > analyte.criticalHigh) return 'HH';
-        if (range?.low != null && n < range.low) return 'L';
-        if (range?.high != null && n > range.high) return 'H';
-        return range && (range.low != null || range.high != null) ? 'N' : null;
+        const m = parseMeasurement(value);
+        return m ? numericFlag(analyte, m, range) : null;
     }
     if (analyte.type === 'choice' && analyte.normalChoices?.length) {
         return analyte.normalChoices.includes(String(value)) ? 'N' : 'A';

@@ -181,6 +181,8 @@ export default {
     'catalogue.title': 'Test catalogue',
     'catalogue.lede': 'The tests this lab offers: what is measured, units, reference ranges and the specimen container each needs.',
     'catalogue.newPanel': 'New test',
+    'catalogue.codes': 'Other codes',
+    'catalogue.codesHelp': 'Codes an instrument, a result file or an earlier system uses for this, separated by commas. Imports match on these.',
     'catalogue.loadExamples': 'Load example catalogue',
     'catalogue.examplesLoaded': { one: '{count} example test added.', other: '{count} example tests added.' },
     'catalogue.exampleWarning':
