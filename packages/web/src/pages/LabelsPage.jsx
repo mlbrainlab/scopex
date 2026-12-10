@@ -1,40 +1,55 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { t } from '../i18n';
 import { fetchOrder, fetchSettings, markLabelsPrinted } from '../lib/api';
 import { formatDateTime, formatDay, patientName, printedBarcode, sexLabel } from '../lib/lis';
 import Barcode from '../components/Barcode';
 
+const MAX_ORDERS = 100;
+
+// Loads orders a few at a time.
+async function loadOrders(accessions) {
+    const out = [];
+    for (let i = 0; i < accessions.length; i += 6) out.push(...(await Promise.all(accessions.slice(i, i + 6).map(fetchOrder))));
+    return out;
+}
+
 // Print-only sheet of specimen labels, one per page at the configured label
 // size, for any printer the operating system knows (label printers included).
+// One order (/print/labels/:accession) or several (?orders=A,B, from an import).
 export default function LabelsPage() {
     const { accession } = useParams();
+    const [params] = useSearchParams();
+    const list = accession ? [accession] : (params.get('orders') ?? '').split(',').filter(Boolean).slice(0, MAX_ORDERS);
+    const key = list.join(',');
     const [data, setData] = useState(null);
     const [error, setError] = useState(false);
 
     useEffect(() => {
-        Promise.all([fetchOrder(accession), fetchSettings()])
-            .then(([detail, settings]) => setData({ ...detail, settings }))
+        Promise.all([loadOrders(key.split(',').filter(Boolean)), fetchSettings()])
+            .then(([orders, settings]) => setData({ orders, settings }))
             .catch(() => setError(true));
-    }, [accession]);
+    }, [key]);
 
-    if (error) return <p className="labels-toolbar">{t('order.loadError')}</p>;
+    if (error || !list.length) return <p className="labels-toolbar">{t('order.loadError')}</p>;
     if (!data) return <p className="labels-toolbar muted">{t('common.loading')}</p>;
 
-    const { order, patient, specimens, settings } = data;
+    const { orders, settings } = data;
     const label = settings.label;
-    const printable = specimens.filter((s) => s.status !== 'rejected');
+    const printable = orders.flatMap(({ order, patient, specimens }) => specimens.filter((s) => s.status !== 'rejected').map((s) => ({ s, order, patient })));
 
     const print = () => {
         window.print();
-        markLabelsPrinted(printable.map((s) => s._id)).catch(() => {});
+        // The API takes up to 50 at a time.
+        const ids = printable.map(({ s }) => s._id);
+        for (let i = 0; i < ids.length; i += 50) markLabelsPrinted(ids.slice(i, i + 50)).catch(() => {});
     };
 
     return (
         <div className="labels-page">
             <style>{`@page { size: ${label.widthMm}mm ${label.heightMm}mm; margin: 0; }`}</style>
             <div className="labels-toolbar">
-                <Link to={`/orders/${order.accession}`} className="btn btn-ghost">
+                <Link to={accession ? `/orders/${accession}` : '/imports'} className="btn btn-ghost">
                     {t('common.back')}
                 </Link>
                 <span className="muted">{t('labels.summary', { count: printable.length, w: label.widthMm, h: label.heightMm })}</span>
@@ -43,7 +58,7 @@ export default function LabelsPage() {
                 </button>
             </div>
             <div className="labels-sheet">
-                {printable.map((s) => (
+                {printable.map(({ s, order, patient }) => (
                     <div key={s._id} className="label" style={{ width: `${label.widthMm}mm`, height: `${label.heightMm}mm` }}>
                         <div className="label-name">{patientName(patient)}</div>
                         <div className="label-line">

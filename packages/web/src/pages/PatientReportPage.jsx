@@ -21,7 +21,7 @@ export default function PatientReportPage() {
     if (error) return <p className="labels-toolbar">{t('order.loadError')}</p>;
     if (!data) return <p className="labels-toolbar muted">{t('common.loading')}</p>;
 
-    const { lab, order, patient, tests } = data;
+    const { lab, order, patient, tests, attachments = [] } = data;
     const released = tests.filter((x) => x.released);
     const pending = tests.filter((x) => !x.released);
     const collected = tests.map((x) => x.specimen?.collectedAt).filter(Boolean).sort()[0];
@@ -148,6 +148,20 @@ export default function PatientReportPage() {
                                 <li key={panel.code}>
                                     {panel.name}
                                     {specimen?.status === 'rejected' && ` · ${t('report.specimenRejected', { reason: specimen.rejectReason ?? '' })}`}
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
+                )}
+
+                {attachments.length > 0 && (
+                    <section className="report-test">
+                        <h2>{t('report.attachments')}</h2>
+                        <ul className="report-pending">
+                            {attachments.map((a, i) => (
+                                <li key={i}>
+                                    {a.filename}
+                                    {a.panelCode && ` · ${a.panelCode}`}
                                 </li>
                             ))}
                         </ul>

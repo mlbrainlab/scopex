@@ -22,6 +22,8 @@ const PatientReportPage = lazy(() => import('./pages/PatientReportPage'));
 const ReviewQueuePage = lazy(() => import('./pages/ReviewQueuePage'));
 const ReviewPage = lazy(() => import('./pages/ReviewPage'));
 const AuditPage = lazy(() => import('./pages/AuditPage'));
+const ImportPage = lazy(() => import('./pages/ImportPage'));
+const ImportHistoryPage = lazy(() => import('./pages/ImportHistoryPage'));
 
 const lazyPage = (Page) => (
     <Suspense fallback={<p className="muted">{t('common.loading')}</p>}>
@@ -37,6 +39,7 @@ export default function App() {
                     <Route path="login" element={<LoginPage />} />
                     <Route element={<RequireAuth />}>
                         <Route path="print/labels/:accession" element={lazyPage(LabelsPage)} />
+                        <Route path="print/labels" element={lazyPage(LabelsPage)} />
                         <Route path="print/report/:accession" element={lazyPage(PatientReportPage)} />
                         <Route element={<Layout />}>
                             <Route index element={<WorklistPage />} />
@@ -46,6 +49,9 @@ export default function App() {
                             <Route path="patients" element={lazyPage(PatientsPage)} />
                             <Route path="patients/:id" element={lazyPage(PatientPage)} />
                             <Route path="dashboard" element={lazyPage(DashboardPage)} />
+                            <Route path="imports" element={lazyPage(ImportPage)} />
+                            <Route path="imports/history" element={lazyPage(ImportHistoryPage)} />
+                            <Route path="imports/history/:id" element={lazyPage(ImportHistoryPage)} />
                             <Route element={<RequireAuth roles={['verifier', 'admin']} />}>
                                 <Route path="review" element={lazyPage(ReviewQueuePage)} />
                                 <Route path="review/:accession/:code" element={lazyPage(ReviewPage)} />
