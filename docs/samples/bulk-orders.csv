@@ -1,0 +1,7 @@
+Order ID,MRN,Surname,First name,Date of birth,Sex,Tests,Priority,Clinician,Notes
+EXT-1001,000101,Sampleton,Ada,1984-02-29,F,CBC,routine,Dr Example,
+EXT-1002,000102,Testwell,Ben,1990-11-05,M,CBC; STOOL,urgent,Dr Example,Fasting
+EXT-1003,,Demoson,Cara,2001-07-14,F,CBC,,Dr Placeholder,
+EXT-1004,,Demoson,Cara,2001-07-14,F,STOOL,,Dr Placeholder,Same patient as the row above
+EXT-1005,000105,Mockley,Dan,1975-13-01,M,CBC,,,Date of birth that does not exist: refused
+EXT-1006,000106,Fakeham,Eve,1968-03-22,F,CBC; NOPE,,,Unknown test: refused
