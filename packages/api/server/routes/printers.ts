@@ -147,6 +147,9 @@ export function printersRouter() {
             if (!printer.active) throw new Problem(409, 'inactive', 'This printer is switched off in Scopex');
             const bridge = await Bridge.findById(printer.bridge).lean();
             if (!bridge || bridge.revokedAt) throw new Problem(409, 'bad_bridge', 'This printer’s bridge was removed');
+            if (bridge.lastSeenAt && !bridge.status?.features?.includes('print')) {
+                throw new Problem(409, 'bridge_outdated', 'This printer’s lab bridge needs updating before it can print labels');
+            }
             const ids = [...new Set(req.valid!.body.specimens as string[])];
             const specimens = await Specimen.find({ _id: { $in: ids }, status: { $ne: 'rejected' } }, { barcode: 1 }).lean();
             if (!specimens.length) throw new Problem(400, 'nothing_to_print', 'None of these specimens can be labelled');
@@ -190,7 +193,7 @@ export function printJobsRouter() {
         '/',
         requireRole('admin'),
         handle(async (req, res) => {
-            const open = await OutboxJob.find({ status: 'pending' }, { _id: 1 }).lean();
+            const open = await OutboxJob.find({ status: { $in: ['pending', 'leased'] } }, { _id: 1 }).lean();
             if (open.length) await expireStale({ _id: { $in: open.map((j) => j._id) } });
             const filter: Record<string, string> = req.query.status === 'failed' ? { status: 'failed' } : {};
             const jobs = await OutboxJob.find(filter).sort({ updatedAt: -1 }).limit(50).lean();

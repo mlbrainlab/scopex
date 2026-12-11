@@ -207,6 +207,13 @@ describe('Scopex → bridge → label printer', () => {
         expect((await Specimen.findById(order.specimens[0]._id).lean()).labelsPrinted).toBe(1);
         // The bridge keeps the outcome only, not the labels.
         expect(service.queue.jobResult(job._id)).toMatchObject({ ok: true, acked: true });
+
+        // Scopex never heard (its answer was lost): the job comes back, and
+        // the bridge answers again without printing twice.
+        const OutboxJob = (await import('./models/OutboxJob.ts')).default;
+        await OutboxJob.updateOne({ _id: job._id }, { $set: { status: 'leased', leaseUntil: new Date(Date.now() + 60_000) } });
+        await until(async () => (await OutboxJob.findById(job._id).lean()).status === 'done');
+        expect(jobs).toHaveLength(1);
     }, 30_000);
 
     test('a printer that can’t be reached: the job waits with the reason, and nothing is counted', async () => {

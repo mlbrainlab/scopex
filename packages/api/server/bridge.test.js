@@ -799,6 +799,25 @@ describe('label printers', () => {
         expect(read.status).toBe('failed');
         expect(read.lastError).toMatch(/in time/);
         expect((await poll(bridge)).body.jobs).toEqual([]);
+
+        // Held by a bridge that went offline: when it comes back, the job fails rather than printing late.
+        const held = (await print([order.specimens[0]._id])).body;
+        await poll(bridge);
+        await OutboxJob.updateOne({ _id: held._id }, { $set: { leaseUntil: new Date(Date.now() - 1000), queuedAt: new Date(Date.now() - 20 * 60_000) } });
+        expect((await agents.technician.get(`/api/v1/print-jobs/${held._id}`)).body.status).toBe('failed');
+        expect((await poll(bridge)).body.jobs).toEqual([]);
+        // A bridge that did print it after all still says so, and it counts.
+        const before = (await Specimen.findById(order.specimens[0]._id).lean()).labelsPrinted;
+        expect((await ack(bridge, held._id, { ok: true })).body.status).toBe('done');
+        expect((await Specimen.findById(order.specimens[0]._id).lean()).labelsPrinted).toBe(before + 1);
+    });
+
+    test('a printer whose bridge hasn’t said it can print is refused', async () => {
+        const res = await agents.admin.post('/api/v1/printers').send({ name: 'Old bench', bridge: oldBridge.id, host: '10.0.0.51' });
+        await poll(oldBridge, []);
+        const order = await receivedOrder();
+        expect((await print([order.specimens[0]._id], res.body)).body.code).toBe('bridge_outdated');
+        await agents.admin.put(`/api/v1/printers/${res.body._id}`).send({ name: 'Old bench', bridge: oldBridge.id, host: '10.0.0.51', active: false });
     });
 
     test('labels too narrow for the barcode are refused', async () => {

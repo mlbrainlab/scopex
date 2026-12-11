@@ -45,9 +45,17 @@ async function failed(job: { _id: Types.ObjectId; bridge: Types.ObjectId; labels
 const system = { id: 'system', name: 'Scopex' };
 export const STALE_REASON = 'Not printed in time: the bridge may be offline or need updating.';
 
-// Pending jobs queued too long ago fail. For one bridge, or for given jobs.
+// Jobs queued too long ago fail: pending ones, and leased ones whose lease
+// ran out (the bridge went offline holding them). For one bridge, or for given jobs.
 export async function expireStale(filter: { bridge?: Types.ObjectId; _id?: Types.ObjectId | { $in: Types.ObjectId[] } }, now = new Date()) {
-    const stale = await OutboxJob.find({ ...filter, status: 'pending', queuedAt: { $lt: new Date(now.getTime() - jobTimings.staleMs) } }, { bridge: 1, labels: 1, attempts: 1 }).lean();
+    const stale = await OutboxJob.find(
+        {
+            ...filter,
+            queuedAt: { $lt: new Date(now.getTime() - jobTimings.staleMs) },
+            $or: [{ status: 'pending' }, { status: 'leased', leaseUntil: { $lt: now } }],
+        },
+        { bridge: 1, labels: 1, attempts: 1 },
+    ).lean();
     for (const job of stale) await failed(job, STALE_REASON, system);
 }
 

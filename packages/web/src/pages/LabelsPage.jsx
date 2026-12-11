@@ -37,7 +37,8 @@ export default function LabelsPage() {
     useEffect(() => {
         Promise.all([loadOrders(key.split(',').filter(Boolean)), fetchSettings(), fetchPrinters().catch(() => [])])
             .then(([orders, settings, all]) => {
-                const printers = all.filter((p) => p.active && !p.bridgeRevoked);
+                // A bridge that has checked in without saying it can print needs updating first.
+                const printers = all.filter((p) => p.active && !p.bridgeRevoked && (p.bridgeCanPrint || !p.bridgeSeen));
                 setData({ orders, settings, printers });
                 setPrinterId((printers.find((p) => p.isDefault) ?? printers[0])?._id ?? '');
             })
