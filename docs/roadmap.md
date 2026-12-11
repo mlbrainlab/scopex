@@ -94,6 +94,12 @@ Lab bridge (Node service) ──────────────┘   push: 
     - Cancels apply to whole orders only, and never once a result was released.
     - Only addresses on the interface's list may connect (the bridge closes others), and an optional MSH-3/MSH-4 check refuses other senders. MLLP has no encryption: hospital network or VPN.
     - EMR work goes only to bridges that report the `emr-orders` feature.
+  - **Results out (5b).** When a test's results are released, a `Delivery` per interface that takes them is written **in the same transaction as the release**, so a release is never left unsent. An interface takes the results of its own orders, or of every order (`resultsOut.scope`); historical records only with `exportHistorical`, and legacy records never.
+    - One ORU^R01 (v2.5.1, original acknowledgment mode) per test and report version: ORC/OBR carry the EMR's placer number and Scopex's accession, OBR-4 the EMR's code, one OBX per result with unit, range and flag; a correction is sent as `C`. The message is built when the bridge first gets it and kept as an outgoing `Message`, so every attempt sends the same control ID.
+    - The bridge sends it over MLLP and waits for an ACK whose MSA-2 names that control ID (`AA`/`CA` done; `AE`/`AR` refused, at once), or writes `<control ID>.hl7` in a folder under its export folder (temporary file, then rename). Results go only to bridges that report `emr-results`, one at a time, apart from printing.
+    - Retries happen when the bridge polls (no cron), waiting 30 s doubling to 10 minutes. Attempts are counted from the bridge's answers: no proper answer 10 times fails; an EMR that can't be reached is retried for 72 hours. Failed and refused results are listed under EMR interfaces and can be sent again (one, or all for an interface) with a new control ID; a newer version of the results supersedes what wasn't sent.
+    - The EMR's text in a refusal may name the patient: it is kept for admins only and never logged or audited.
+    - Moving an interface to another bridge moves what waits for it; turning results out off fails what waits, to be sent again later.
 - **Imports never overwrite silently.** Imports merge into a draft and never blank values the file doesn't have. A row is skipped if the report changed since the preview. A row, order or message is recorded as done only when it imported successfully, so a failed one can be retried.
 
 ## Phases
@@ -105,7 +111,7 @@ Lab bridge (Node service) ──────────────┘   push: 
 | 2 Core LIS | 2a: catalogue, patients, orders, specimen barcodes and browser label printing. 2b: result entry, review → verify → release, corrections, printable patient report. 2c: two-factor sign-in, tamper-evident audit log | Done |
 | 3 Imports + monorepo | 3a: workspaces and TypeScript with a `shared` package. 3b: CSV/XLSX mapping wizard for results and bulk orders, PDF attachments. 3c: HL7 file import, historical records | Done |
 | 4 Bridge + analyzers | 4a: bridge service (also a Compose service), pairing and signed requests, HL7/MLLP analyzers, simulator, instruments, message log and unmatched results. 4b: ASTM over TCP and serial, host query. 4c: ZPL label printing through outbox jobs | Done |
-| 5 EMR interface | 5a: ORM/OML orders in through the bridge. ORU^R01 out with ACK, retry and dead-letter handling; file/SFTP export; resend | In progress |
+| 5 EMR interface | 5a: ORM/OML orders in through the bridge. 5b: ORU^R01 out with ACK, retry and dead-letter handling; file export; resend. Later: SFTP export, HL7 analyzer host query (QBP^Q11) | Done (5a, 5b) |
 | 6 FHIR R4 | Patient, ServiceRequest, DiagnosticReport and Observation read and search; SMART backend auth | |
 | 7 Release readiness | Backup/restore docs, monitoring hooks, load test, validation toolkit, v1.0 release | |
 

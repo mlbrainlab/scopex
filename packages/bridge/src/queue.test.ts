@@ -42,10 +42,14 @@ describe('the bridge’s queue', () => {
         const old = new DatabaseSync(file);
         old.exec(`CREATE TABLE inbound (id TEXT PRIMARY KEY, instrument TEXT NOT NULL, protocol TEXT NOT NULL, received_at TEXT NOT NULL, raw TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, outcome TEXT, delivered_at TEXT);
-            INSERT INTO inbound (id, instrument, protocol, received_at, raw) VALUES ('old1', 'i1', 'hl7', '2026-12-01T00:00:00.000Z', 'kept');`);
+            INSERT INTO inbound (id, instrument, protocol, received_at, raw) VALUES ('old1', 'i1', 'hl7', '2026-12-01T00:00:00.000Z', 'kept');
+            CREATE TABLE jobs (id TEXT PRIMARY KEY, ok INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '', acked INTEGER NOT NULL DEFAULT 0, finished_at TEXT NOT NULL);
+            INSERT INTO jobs (id, ok, finished_at) VALUES ('p1', 1, '2026-12-01T00:00:00.000Z');`);
         old.close();
         queue = new Queue(file);
         expect(queue.pending(10, 1e6)).toMatchObject([{ id: 'old1', channel: 'instrument', raw: 'kept' }]);
+        // Print jobs from before results out are print jobs.
+        expect(queue.jobResult('p1')).toMatchObject({ kind: 'print', ok: true, outcome: '' });
     });
 
     test('a batch stops at the byte limit, but always holds one message', () => {
@@ -97,13 +101,20 @@ describe('pairing address', () => {
         queue.jobFinished('j2', false, 'ECONNREFUSED', at);
         expect(queue.unackedJobs().map((j) => j.id)).toEqual(['j1', 'j2']);
         queue.jobAcked('j1');
-        expect(queue.jobResult('j1')).toEqual({ id: 'j1', ok: true, error: '', acked: true });
-        expect(queue.unackedJobs()).toEqual([{ id: 'j2', ok: false, error: 'ECONNREFUSED', acked: false }]);
+        expect(queue.jobResult('j1')).toEqual({ id: 'j1', kind: 'print', ok: true, error: '', outcome: '', code: '', acked: true });
+        expect(queue.unackedJobs()).toEqual([{ id: 'j2', kind: 'print', ok: false, error: 'ECONNREFUSED', outcome: '', code: '', acked: false }]);
         // A retry that printed replaces the failure.
         queue.jobFinished('j2', true, '', at);
         expect(queue.jobResult('j2')).toMatchObject({ ok: true, error: '', acked: false });
         queue.jobAcked('j2');
         queue.purge(7, at.getTime() + 8 * 86_400_000);
         expect(queue.jobResult('j1')).toBeNull();
+    });
+
+    test('a delivery’s outcome keeps the EMR’s answer, to report again', () => {
+        queue.jobFinished('d1:SX01', true, 'Unknown patient', new Date(), { kind: 'delivery', outcome: 'rejected', code: 'AE' });
+        expect(queue.jobResult('d1:SX01')).toMatchObject({ kind: 'delivery', ok: true, outcome: 'rejected', code: 'AE', acked: false });
+        // Sent again under a new control ID: a different message.
+        expect(queue.jobResult('d1:SX02')).toBeNull();
     });
 });

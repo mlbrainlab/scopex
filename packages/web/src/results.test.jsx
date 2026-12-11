@@ -30,6 +30,7 @@ vi.mock('./lib/api', async (importOriginal) => {
         fetchReviewQueue: vi.fn(),
         fetchPatientReport: vi.fn(),
         markReportPrinted: vi.fn(),
+        sendOrderResults: vi.fn(),
     });
     return { ...real, ...api };
 });
@@ -199,4 +200,29 @@ test('the patient report prints released results and marks a correction', async 
     expect(print).toHaveBeenCalled();
     expect(api.markReportPrinted).toHaveBeenCalledWith('261208-0001');
     print.mockRestore();
+});
+
+test('the order shows the results sent to EMRs; admins send them again', async () => {
+    const released = { ...submitted, status: 'released', releasedAt: '2026-12-08T12:00:00Z', versions: [{ ...submitted.versions[0], verifiedAt: '2026-12-08T12:00:00Z' }] };
+    api.fetchOrder.mockResolvedValue({
+        order,
+        patient,
+        specimens: [specimen],
+        reports: [released],
+        emr: { name: 'General Hospital EMR', placerTests: [{ panel: 'CBC', placer: 'PL-9', code: 'FBC' }] },
+        deliveries: [{ _id: 'd1', endpointName: 'General Hospital EMR', panel: 'CBC', version: 1, status: 'failed', lastError: 'The EMR couldn’t be reached', queuedAt: '2026-12-08T12:00:00Z', failedAt: '2026-12-11T12:00:00Z' }],
+    });
+    api.sendOrderResults.mockResolvedValue({ queued: 1 });
+    renderAt('/orders/261208-0001');
+    const section = await screen.findByRole('region', { name: 'Results sent to EMRs' });
+    expect(within(section).getByText('Didn’t arrive')).toBeInTheDocument();
+    expect(within(section).getByText('The EMR couldn’t be reached')).toBeInTheDocument();
+    expect(within(section).queryByRole('button', { name: 'Send results to EMRs' })).toBeNull();
+
+    auth.session = user('admin');
+    renderAt('/orders/261208-0001');
+    const again = await screen.findAllByRole('button', { name: 'Send results to EMRs' });
+    fireEvent.click(again[again.length - 1]);
+    await waitFor(() => expect(api.sendOrderResults).toHaveBeenCalledWith('261208-0001'));
+    expect(await screen.findByText('1 test queued to send.')).toBeInTheDocument();
 });

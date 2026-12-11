@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import mongoose from 'mongoose';
 import { z } from 'zod';
 import Report, { REPORT_STATUSES, currentVersion, releasedVersion } from '../models/Report.js';
 import Order from '../models/Order.js';
@@ -13,6 +14,7 @@ import { refreshOrderStatus } from '../orders/status.ts';
 import { Problem, handle } from '../problem.ts';
 import { loadContext as load, patientContext, requireWorkable, saveResults, writeReport as write } from '../results/save.ts';
 import { publicPatient } from './patients.js';
+import { ensureDeliveryCollections, queueReleased } from '../emr/deliveries.ts';
 
 const rev = z.number().int().nonnegative().optional();
 const entrySchema = z.object({
@@ -158,14 +160,30 @@ export function reportsRouter() {
                 throw new Problem(403, 'same_person', 'You entered these results, so someone else has to verify them.');
             }
             const now = new Date();
-            await write(ctx.report, req.valid.body.rev, {
-                $set: {
-                    [`versions.${i}.verifiedBy`]: actorOf(req),
-                    [`versions.${i}.verifiedAt`]: now,
-                    status: 'released',
-                    ...(ctx.report.releasedAt ? {} : { releasedAt: now }),
-                },
-            });
+            // The release and the results for EMR interfaces are written
+            // together: a release is never left unsent.
+            await ensureDeliveryCollections();
+            const session = await mongoose.startSession();
+            try {
+                await session.withTransaction(async () => {
+                    await write(
+                        ctx.report,
+                        req.valid.body.rev,
+                        {
+                            $set: {
+                                [`versions.${i}.verifiedBy`]: actorOf(req),
+                                [`versions.${i}.verifiedAt`]: now,
+                                status: 'released',
+                                ...(ctx.report.releasedAt ? {} : { releasedAt: now }),
+                            },
+                        },
+                        session,
+                    );
+                    await queueReleased(ctx.order, ctx.report, version.n, actorOf(req), session);
+                });
+            } finally {
+                await session.endSession();
+            }
             await refreshOrderStatus(ctx.order._id);
             await auditReq(req, {
                 action: 'report.verify',

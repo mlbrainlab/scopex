@@ -1,14 +1,15 @@
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { BRIDGE_FEATURES, bridgeConfig, MAX_PUSH, MAX_PUSH_BYTES, printJob, type BridgeConfig, type CachedOrder, type InstrumentConfig, type PollResponse, type PrintJob, type PushedMessage } from '@scopex/shared/bridge/contract';
+import { BRIDGE_FEATURES, bridgeConfig, delivery as deliverySchema, MAX_PUSH, MAX_PUSH_BYTES, printJob, type BridgeConfig, type Delivery, type CachedOrder, type InstrumentConfig, type PollResponse, type PrintJob, type PushedMessage } from '@scopex/shared/bridge/contract';
 import { printError, sendRaw } from './transports/printer.ts';
+import { sendMllp, writeExport, type SendOutcome } from './transports/emr.ts';
 import { queryAnswer } from './astm/hostQuery.ts';
 import type { SerialPortClass } from './transports/serial.ts';
 import { ApiClient, ApiError } from './client.ts';
 import { Instruments } from './instruments.ts';
 import { Endpoints } from './endpoints.ts';
-import { orderKey, Queue } from './queue.ts';
+import { orderKey, Queue, type JobResult } from './queue.ts';
 import { privateKeyOf, type Identity, type Settings } from './config.ts';
 import type { Log } from './log.ts';
 import { VERSION } from './version.ts';
@@ -21,6 +22,14 @@ import { VERSION } from './version.ts';
 const MAX_BACKOFF_MS = 5 * 60_000;
 const IDLE_MS = 5_000;
 const PURGE_EVERY_MS = 6 * 60 * 60_000;
+// After an EMR couldn't be reached, the rest of a backlog for it waits this long.
+const DOWN_MS = 30_000;
+
+// A delivery's recorded result, to report again.
+const storedOutcome = (r: JobResult): SendOutcome =>
+    r.outcome === 'unreachable'
+        ? { outcome: 'failed', ackCode: r.code, text: r.error, unreachable: true }
+        : { outcome: (['accepted', 'rejected'].includes(r.outcome) ? r.outcome : 'failed') as SendOutcome['outcome'], ackCode: r.code, text: r.error };
 
 export interface ServiceOptions {
     identity: Identity;
@@ -52,11 +61,21 @@ export class BridgeService {
     // doesn't hold up the heartbeat.
     private printing: Promise<void> = Promise.resolve();
     private readonly printQueued = new Set<string>();
+    // Results for EMRs, one at a time too, apart from printing: a label
+    // never waits behind an EMR that is slow to answer.
+    private sending: Promise<void> = Promise.resolve();
+    private readonly sendQueued = new Set<string>();
+    private readonly exportDir: string;
+    // EMRs (host:port) that couldn't be reached, until when.
+    private readonly downUntil = new Map<string, number>();
+    // Changeable for tests.
+    ackTimeoutMs = 30_000;
 
     constructor({ identity, dir, settings, log, serialPort, ordersEveryMs = 60_000 }: ServiceOptions) {
         this.ordersEveryMs = ordersEveryMs;
         this.log = log;
         this.settings = settings;
+        this.exportDir = settings.exportDir || path.join(dir, 'export');
         this.queue = new Queue(path.join(dir, 'queue.db'));
         this.client = new ApiClient(identity.url, identity.bridgeId, privateKeyOf(identity));
         this.instruments = new Instruments(this.queue, log, () => this.wake?.(), { hostQuery: (i, ids) => this.answerQuery(i, ids), ...(serialPort ? { serialPort } : {}) });
@@ -82,6 +101,7 @@ export class BridgeService {
         this.wake?.();
         await Promise.allSettled(this.loops);
         await this.printing;
+        await this.sending;
         await this.instruments.stop();
         await this.endpoints.stop();
         this.queue.close();
@@ -98,6 +118,7 @@ export class BridgeService {
     private async heartbeat(): Promise<PollResponse> {
         const res = await this.client.poll({ version: VERSION, features: [...BRIDGE_FEATURES], queue: this.queue.stats(), instruments: [...this.instruments.states(), ...this.endpoints.states()] });
         this.takeJobs(res.jobs);
+        this.takeDeliveries(res.deliveries);
         return res;
     }
 
@@ -200,6 +221,8 @@ export class BridgeService {
     }
 
     private async sendAck(id: string, ok: boolean, error: string) {
+        const before = this.queue.jobResult(id);
+        if (before?.kind === 'delivery') return this.sendDeliveryAck(id, storedOutcome(before));
         try {
             await this.client.ack(id, { ok, error });
             this.queue.jobAcked(id);
@@ -212,7 +235,82 @@ export class BridgeService {
 
     // Answers that didn't reach Scopex, sent again at each poll.
     private async resendAcks() {
-        for (const r of this.queue.unackedJobs()) if (!this.printQueued.has(r.id)) await this.sendAck(r.id, r.ok, r.error);
+        for (const r of this.queue.unackedJobs()) if (!this.printQueued.has(r.id) && !this.sendQueued.has(r.id)) await this.sendAck(r.id, r.ok, r.error);
+    }
+
+    // ---------- Results for EMRs ----------
+
+    // Each message is recorded under its delivery and control ID: one sent
+    // again (a new control ID) is a new message to send.
+    private takeDeliveries(entries: unknown[]) {
+        for (const entry of entries) {
+            const parsed = deliverySchema.safeParse(entry);
+            if (!parsed.success) {
+                this.log.warn('a delivery this bridge doesn’t understand was skipped');
+                continue;
+            }
+            const d = parsed.data;
+            const key = `${d.id}:${d.controlId}`;
+            if (this.sendQueued.has(key)) continue;
+            const before = this.queue.jobResult(key);
+            // Answered already (or failed and Scopex hasn't heard): say so
+            // again. A failure Scopex has heard of: this is the next attempt.
+            if (before && (before.ok || !before.acked)) {
+                void this.sendDeliveryAck(key, storedOutcome(before));
+                continue;
+            }
+            this.sendQueued.add(key);
+            this.sending = this.sending
+                .then(() => this.deliver(d, key))
+                .catch((err) => this.log.warn({ delivery: d.id, err: errorText(err) }, 'delivery stopped'))
+                .finally(() => this.sendQueued.delete(key));
+        }
+    }
+
+    private async deliver(d: Delivery, key: string) {
+        if (!this.running) return;
+        const target = d.target.kind === 'mllp' ? `${d.target.host}:${d.target.port}` : `file:${d.target.folder}`;
+        // An EMR that couldn't be reached a moment ago isn't tried again for
+        // each message in a backlog.
+        const down = (this.downUntil.get(target) ?? 0) > Date.now();
+        const result: SendOutcome = down
+            ? { outcome: 'failed', ackCode: '', text: 'not tried: the EMR couldn’t be reached a moment ago', unreachable: true }
+            : d.target.kind === 'mllp'
+              ? await sendMllp(d.target.host, d.target.port, d.hl7, d.controlId, { ackTimeoutMs: this.ackTimeoutMs, signal: this.stopSignal.signal })
+              : await writeExport(this.exportDir, d.target.folder, d.controlId, d.hl7);
+        // Stopped part way: Scopex hands it out again later.
+        if (!this.running && result.outcome === 'failed') return;
+        if (result.unreachable && !down) this.downUntil.set(target, Date.now() + DOWN_MS);
+        if (!result.unreachable) this.downUntil.delete(target);
+        // Finished for good once the EMR answered either way; a failure is
+        // tried again when Scopex hands it out again.
+        this.queue.jobFinished(key, result.outcome !== 'failed', result.text, new Date(), {
+            kind: 'delivery',
+            outcome: result.unreachable ? 'unreachable' : result.outcome,
+            code: result.ackCode,
+        });
+        // The EMR's reason for refusing may name the patient: only its code is logged.
+        this.log.info(
+            { delivery: d.id, to: d.target.kind, outcome: result.outcome, ...(result.ackCode ? { ack: result.ackCode } : {}), ...(result.outcome === 'failed' ? { err: result.text } : {}) },
+            result.outcome === 'accepted' ? 'results delivered' : 'results not delivered',
+        );
+        await this.sendDeliveryAck(key, result);
+    }
+
+    private async sendDeliveryAck(key: string, result: SendOutcome) {
+        const [id = '', controlId = ''] = key.split(':');
+        try {
+            await this.client.ackDelivery(id, { controlId, outcome: result.outcome, ackCode: result.ackCode, text: result.text, unreachable: Boolean(result.unreachable) });
+            this.queue.jobAcked(key);
+        } catch (err) {
+            if (err instanceof ApiError && err.status === 404) this.queue.jobAcked(key);
+            else this.log.warn({ delivery: id, err: errorText(err) }, 'could not report a delivery; will try again');
+        }
+    }
+
+    // Waits for the deliveries taken so far (for tests).
+    async delivered() {
+        await this.sending;
     }
 
     // Waits for the print jobs taken so far (for tests).

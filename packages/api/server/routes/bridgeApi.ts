@@ -2,7 +2,7 @@ import express, { Router, type Request } from 'express';
 import { createHash } from 'node:crypto';
 import type { Types } from 'mongoose';
 import { z } from 'zod';
-import { jobAck, MAX_PUSH_BYTES, pairRequest, pollRequest, pushRequest, queryRequest, type BridgeConfig, type Transport } from '@scopex/shared/bridge/contract';
+import { deliveryAck, jobAck, MAX_PUSH_BYTES, pairRequest, pollRequest, pushRequest, queryRequest, type BridgeConfig, type Transport } from '@scopex/shared/bridge/contract';
 import { readPublicKey } from '@scopex/shared/bridge/sign';
 import Bridge from '../models/Bridge.ts';
 import Instrument from '../models/Instrument.ts';
@@ -14,6 +14,7 @@ import { bridgeActor, hashCode, pairingFailed, pairingLimit, requireBridge } fro
 import { ingest } from '../bridge/ingest.ts';
 import { openOrders, orderCodes, ordersStamp, queryOrders } from '../bridge/orders.ts';
 import { ackJob, leaseJobs } from '../bridge/jobs.ts';
+import { ackDelivery, leaseDeliveries } from '../emr/deliveries.ts';
 import mongoose from 'mongoose';
 
 // The API the lab bridge calls: /api/v1/bridge/*. Mounted before the app's
@@ -129,7 +130,9 @@ export function bridgeApiRouter() {
             // Print jobs only for a bridge that can print: an older one would
             // hold them until they failed.
             const jobs = body.features.includes('print') ? await leaseJobs(bridge) : [];
-            res.json({ configVersion: config.version, serverTime: new Date().toISOString(), ...(stamp ? { ordersStamp: stamp } : {}), jobs });
+            // Results for EMRs, likewise, only for a bridge that sends them.
+            const deliveries = body.features.includes('emr-results') ? await leaseDeliveries(bridge) : [];
+            res.json({ configVersion: config.version, serverTime: new Date().toISOString(), ...(stamp ? { ordersStamp: stamp } : {}), jobs, deliveries });
         }),
     );
 
@@ -229,6 +232,19 @@ export function bridgeApiRouter() {
             const id = String(req.params.id);
             const status = mongoose.isValidObjectId(id) ? await ackJob(bridge, id, body) : null;
             if (!status) throw new Problem(404, 'not_found', 'No such job for this bridge');
+            res.json({ status });
+        }),
+    );
+
+    // The bridge's answer for results it was given to send.
+    router.post(
+        '/deliveries/:id/ack',
+        handle(async (req, res) => {
+            const bridge = req.bridge!;
+            const body = parse(deliveryAck, req);
+            const id = String(req.params.id);
+            const status = mongoose.isValidObjectId(id) ? await ackDelivery(bridge, id, body) : null;
+            if (!status) throw new Problem(404, 'not_found', 'No such delivery for this bridge');
             res.json({ status });
         }),
     );

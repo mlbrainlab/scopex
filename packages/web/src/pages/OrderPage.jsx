@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { t } from '../i18n';
-import { cancelOrder, collectSpecimen, correctReport, errorMessage, fetchOrder, receiveSpecimen, rejectSpecimen } from '../lib/api';
+import { cancelOrder, collectSpecimen, correctReport, errorMessage, fetchOrder, receiveSpecimen, rejectSpecimen, sendOrderResults } from '../lib/api';
 import { ageText, currentVersion, formatDate, formatDateTime, formatDay, patientName, printedBarcode, releasedVersion, reportState, sexLabel } from '../lib/lis';
 import { authClient } from '../lib/auth';
 import OrderDocuments from '../components/OrderDocuments';
 import PanelTag from '../components/PanelTag';
 import ReasonDrawer from '../components/ReasonDrawer';
 import ResultEntryDrawer from '../components/ResultEntryDrawer';
-import StatusBadge from '../components/StatusBadge';
+import StatusBadge, { DELIVERY_TONES } from '../components/StatusBadge';
 import { useToast } from '../components/Toast';
 
 export default function OrderPage() {
@@ -46,9 +46,23 @@ export default function OrderPage() {
     }
     if (!detail) return <p className="muted">{t('common.loading')}</p>;
 
-    const { order, patient, specimens, reports = [], imported, emr } = detail;
+    const { order, patient, specimens, reports = [], imported, emr, deliveries = [] } = detail;
+    const isAdmin = session?.user.role === 'admin';
     const cancelled = order.status === 'cancelled';
     const anyReleased = reports.some((r) => releasedVersion(r));
+
+    const sendResults = async () => {
+        setBusy('send-results');
+        try {
+            const res = await sendOrderResults(order.accession);
+            notify(t('order.resultsQueued', { count: res.queued }));
+            load();
+        } catch (err) {
+            notify(errorMessage(err, t('common.failed')), 'error');
+        } finally {
+            setBusy(null);
+        }
+    };
 
     const act = async (specimen, action) => {
         setBusy(specimen._id);
@@ -328,7 +342,52 @@ export default function OrderPage() {
                 </table>
             </section>
 
-            <OrderDocuments order={order} isAdmin={session?.user.role === 'admin'} />
+            {(deliveries.length > 0 || (isAdmin && anyReleased && emr)) && (
+                <section className="card table-card" aria-labelledby="sec-deliveries">
+                    <div className="card-head">
+                        <h2 id="sec-deliveries" className="card-title">
+                            {t('order.sentToEmr')}
+                        </h2>
+                        {isAdmin && anyReleased && (
+                            <button type="button" className="btn btn-ghost btn-sm" onClick={sendResults} disabled={busy === 'send-results'}>
+                                {t('order.sendResults')}
+                            </button>
+                        )}
+                    </div>
+                    {deliveries.length > 0 && (
+                        <table className="table table-stack">
+                            <thead>
+                                <tr>
+                                    <th scope="col">{t('interfaces.name')}</th>
+                                    <th scope="col">{t('interfaces.test')}</th>
+                                    <th scope="col">{t('order.status')}</th>
+                                    <th scope="col">{t('interfaces.when')}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {deliveries.map((d) => (
+                                    <tr key={d._id}>
+                                        <td data-label={t('interfaces.name')}>{d.endpointName || '—'}</td>
+                                        <td data-label={t('interfaces.test')}>
+                                            {d.panel}
+                                            {d.version > 1 && <span className="muted small"> · {t('delivery.version', { n: d.version })}</span>}
+                                        </td>
+                                        <td data-label={t('order.status')}>
+                                            <StatusBadge status={d.status} prefix="deliveryStatus" tones={DELIVERY_TONES} />
+                                            {['failed', 'rejected', 'pending'].includes(d.status) && d.lastError && <span className="muted small block">{d.lastError}</span>}
+                                        </td>
+                                        <td data-label={t('interfaces.when')} className="small nowrap">
+                                            {formatDateTime(d.doneAt ?? d.failedAt ?? d.queuedAt)}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    )}
+                </section>
+            )}
+
+            <OrderDocuments order={order} isAdmin={isAdmin} />
 
             <ResultEntryDrawer accession={order.accession} code={resultsFor} onClose={closeResults} onChanged={load} />
 

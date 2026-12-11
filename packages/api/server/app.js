@@ -27,6 +27,7 @@ import { messagesRouter } from './routes/messages.ts';
 import { unmatchedRouter } from './routes/unmatched.ts';
 import { printersRouter, printJobsRouter } from './routes/printers.ts';
 import { endpointsRouter } from './routes/endpoints.ts';
+import { deliveriesRouter } from './routes/deliveries.ts';
 import { auditRouter } from './routes/audit.js';
 import { meRouter, usersRouter } from './routes/users.js';
 import { createStorage } from './storage/index.js';
@@ -104,6 +105,7 @@ export function createApp({ storage = createStorage(), serveStatic = config.serv
     app.use('/api/v1/messages', messagesRouter());
     app.use('/api/v1/unmatched', unmatchedRouter());
     app.use('/api/v1/endpoints', endpointsRouter());
+    app.use('/api/v1/deliveries', deliveriesRouter());
     app.use('/api/v1/printers', printersRouter());
     app.use('/api/v1/print-jobs', printJobsRouter());
     app.use('/api/v1/audit', auditRouter());

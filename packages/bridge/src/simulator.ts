@@ -1,6 +1,7 @@
 import net from 'node:net';
 import { MllpDecoder, frameMllp } from '@scopex/shared/hl7/mllp';
-import { hl7Now } from '@scopex/shared/hl7/ack';
+import { buildAck, hl7Now, type AckCode } from '@scopex/shared/hl7/ack';
+import { parseMessage } from '@scopex/shared/hl7/message';
 import { astmNow, fieldOf, parseAstm, repeatsOf } from '@scopex/shared/astm/records';
 import { AstmLink, type ByteStream } from './astm/link.ts';
 
@@ -279,6 +280,37 @@ export async function fakePrinter(port: number, onJob: (zpl: string) => void, ho
         socket.on('end', () => {
             onJob(Buffer.concat(chunks).toString('utf8'));
             socket.end();
+        });
+        socket.on('error', () => {});
+    });
+    await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(port, host, resolve);
+    });
+    return server;
+}
+
+// A hospital EMR taking results: each ORU^R01 the bridge sends is passed to
+// onMessage and answered with `answer` (AA unless told otherwise; null
+// answers nothing, as an EMR that hangs).
+export async function fakeEmr(
+    port: number,
+    onMessage: (hl7: string) => void,
+    { answer = () => 'AA', host = '127.0.0.1' }: { answer?: (hl7: string) => AckCode | null; host?: string } = {},
+): Promise<net.Server> {
+    const server = net.createServer((socket) => {
+        const decoder = new MllpDecoder();
+        socket.on('data', (chunk) => {
+            for (const text of decoder.push(chunk)) {
+                onMessage(text);
+                const code = answer(text);
+                if (!code) continue;
+                try {
+                    socket.write(frameMllp(buildAck(parseMessage(text), { code, text: code === 'AA' ? '' : 'Refused by the simulator', controlId: `EMR${Date.now()}` })));
+                } catch {
+                    // Not HL7: no answer.
+                }
+            }
         });
         socket.on('error', () => {});
     });

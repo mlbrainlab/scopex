@@ -4,7 +4,9 @@ const actor = { _id: false, id: String, name: String };
 
 // An EMR (or other hospital system) that exchanges HL7 with Scopex through a
 // lab bridge. Orders in: the EMR connects to the bridge and sends ORM^O01 or
-// OML^O21 over MLLP. Results out come in Phase 5b.
+// OML^O21 over MLLP. Results out: when a test's results are released (or a
+// correction is), the bridge sends an ORU^R01 to the EMR over MLLP, or
+// writes it as a file in a folder.
 const EndpointSchema = new mongoose.Schema(
     {
         name: { type: String, required: true, trim: true },
@@ -22,8 +24,20 @@ const EndpointSchema = new mongoose.Schema(
             // closes other connections.
             allowFrom: { type: [String], default: [] },
         },
-        // The EMR's test codes for catalogue tests, used for orders in (and
-        // results out, Phase 5b). Codes not here are looked up in the catalogue.
+        resultsOut: {
+            _id: false,
+            enabled: { type: Boolean, default: false },
+            kind: { type: String, enum: ['mllp', 'file'], default: 'mllp' },
+            // mllp: the EMR's address and port, which the bridge connects to.
+            host: { type: String, default: '' },
+            port: Number,
+            // file: a folder under the bridge's export folder.
+            folder: { type: String, default: '' },
+            // ordered: results of orders this EMR sent; all: every order's.
+            scope: { type: String, enum: ['ordered', 'all'], default: 'ordered' },
+        },
+        // The EMR's test codes for catalogue tests, used for orders in and
+        // results out. Codes not here are looked up in the catalogue.
         codeMap: [{ _id: false, code: String, panel: String }],
         active: { type: Boolean, default: true },
         createdBy: actor,

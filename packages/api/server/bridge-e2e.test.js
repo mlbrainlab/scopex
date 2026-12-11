@@ -9,7 +9,7 @@ import { ApiClient } from '@scopex/bridge/client';
 import { saveIdentity, loadIdentity } from '@scopex/bridge/config';
 import { createLog } from '@scopex/bridge/log';
 import { BridgeService } from '@scopex/bridge/service';
-import { astmOrdersIn, astmQuery, astmResults, astmTo, bloodCount, fakePrinter, labelCount, ormMessage, oruMessage, sendTo, sendWhenConnected } from '@scopex/bridge/simulator';
+import { astmOrdersIn, astmQuery, astmResults, astmTo, bloodCount, fakeEmr, fakePrinter, labelCount, ormMessage, oruMessage, sendTo, sendWhenConnected } from '@scopex/bridge/simulator';
 import { startTestApp } from './test-helpers.js';
 
 // The whole path over real sockets: a simulated analyzer → the lab bridge →
@@ -87,7 +87,7 @@ describe('analyzer → bridge → Scopex', () => {
     });
 
     test('the bridge picks up its instruments and listens', async () => {
-        service = new BridgeService({ identity: loadIdentity(dir), dir, settings: { pollSeconds: 2, retentionDays: 7 }, log: createLog('silent'), ordersEveryMs: 1000 });
+        service = new BridgeService({ identity: loadIdentity(dir), dir, settings: { pollSeconds: 2, retentionDays: 7, exportDir: '' }, log: createLog('silent'), ordersEveryMs: 1000 });
         await service.start();
         await until(() => service.instruments.states().some((s) => s.state === 'listening'));
         // Its heartbeat reaches Scopex.
@@ -257,4 +257,73 @@ describe('EMR → bridge → Scopex', () => {
         await until(async () => (await Order.findById(order._id).lean()).status === 'cancelled');
         await until(() => service.queue.stats().pending === 0);
     }, 45_000);
+});
+
+describe('Scopex → bridge → EMR', () => {
+    let Delivery, Order, emrServer, received, answer;
+    const CBC_OK = { Hemoglobin: '13.1', 'Red blood cells': '4.5', Hematocrit: '40', MCV: '90', MCH: '30', MCHC: '34' };
+
+    beforeAll(async () => {
+        ({ default: Delivery } = await import('./models/Delivery.ts'));
+        ({ default: Order } = await import('./models/Order.js'));
+        const emrPort = await freePort();
+        received = [];
+        answer = 'AA';
+        emrServer = await fakeEmr(emrPort, (hl7) => received.push(hl7), { answer: () => answer });
+        const ordersPort = await freePort();
+        const res = await agents.admin.post('/api/v1/endpoints').send({
+            name: 'Results EMR',
+            bridge: loadIdentity(dir).bridgeId,
+            ordersIn: { enabled: true, host: '127.0.0.1', port: ordersPort, allowFrom: ['127.0.0.1'] },
+            resultsOut: { enabled: true, kind: 'mllp', host: '127.0.0.1', port: emrPort },
+            codeMap: [{ code: 'FBC', panel: 'CBC' }],
+        });
+        expect(res.status).toBe(201);
+        await until(() => service.endpoints.states().some((st) => st.state === 'listening' && st.id === res.body._id), { timeout: 30_000 });
+        // Orders in, so the results have a placer number to go back to.
+        for (const placer of ['E2E-R1', 'E2E-R2']) {
+            const patient = { mrn: `E2E-${placer}`, family: 'Ward', given: 'Ola', dob: '19700707', sex: 'F' };
+            expect(await sendTo('127.0.0.1', ordersPort, [ormMessage({ patient, tests: [{ placer, code: 'FBC' }] })])).toEqual(['AA']);
+        }
+    }, 60_000);
+
+    afterAll(() => emrServer?.close());
+
+    async function release(placer) {
+        const order = await until(() => Order.findOne({ placerKeys: { $regex: `:${placer}$` } }).lean());
+        const detail = await agents.technician.get(`/api/v1/orders/${order.accession}`);
+        for (const sp of detail.body.specimens) await agents.technician.post(`/api/v1/specimens/${sp._id}/receive`);
+        expect((await agents.technician.post(`/api/v1/reports/${order.accession}/CBC/submit`).send({ values: CBC_OK })).status).toBe(200);
+        expect((await agents.verifier.post(`/api/v1/reports/${order.accession}/CBC/verify`).send({})).status).toBe(200);
+        return order.accession;
+    }
+
+    test('released results reach the EMR, which answers AA', async () => {
+        const accession = await release('E2E-R1');
+        const done = await until(async () => {
+            const d = await Delivery.findOne({ accession }).lean();
+            return d?.status === 'done' ? d : null;
+        }, { timeout: 30_000 });
+        expect(done.ackCode).toBe('AA');
+        const sent = received.find((m) => m.includes(`|${done.controlId}|`));
+        expect(sent).toMatch(/OBR\|1\|E2E-R1\|/);
+    }, 45_000);
+
+    test('refused (AE), then sent again, the EMR gets a second message and takes it', async () => {
+        answer = 'AE';
+        const accession = await release('E2E-R2');
+        const refused = await until(async () => {
+            const d = await Delivery.findOne({ accession }).lean();
+            return d?.status === 'rejected' ? d : null;
+        }, { timeout: 30_000 });
+        const before = received.length;
+        answer = 'AA';
+        expect((await agents.admin.post(`/api/v1/deliveries/${refused._id}/resend`)).status).toBe(200);
+        const done = await until(async () => {
+            const d = await Delivery.findById(refused._id).lean();
+            return d?.status === 'done' ? d : null;
+        }, { timeout: 30_000 });
+        expect(done.controlId).not.toBe(refused.controlId);
+        expect(received.length).toBe(before + 1);
+    }, 60_000);
 });

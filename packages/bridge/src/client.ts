@@ -3,6 +3,7 @@ import {
     bridgeConfig,
     jobAckResponse,
     type JobAck,
+    type DeliveryAck,
     pairResponse,
     ordersResponse,
     pollResponse,
@@ -90,6 +91,10 @@ export class ApiClient {
     // Whether a job was done; returns the job's status in Scopex.
     async ack(id: string, body: JobAck): Promise<string> {
         return (await this.call('POST', `/api/v1/bridge/jobs/${encodeURIComponent(id)}/ack`, jobAckResponse, body)).status;
+    }
+
+    async ackDelivery(id: string, body: DeliveryAck): Promise<string> {
+        return (await this.call('POST', `/api/v1/bridge/deliveries/${encodeURIComponent(id)}/ack`, jobAckResponse, body)).status;
     }
 
     async push(messages: PushedMessage[]): Promise<PushOutcome[]> {

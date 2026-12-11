@@ -28,6 +28,21 @@ export const MESSAGE_TONES = {
     qc: 'neutral',
     duplicate: 'neutral',
     error: 'danger',
+    queued: 'pending',
+    acknowledged: 'good',
+    rejected: 'danger',
+    failed: 'danger',
+    superseded: 'neutral',
+};
+// Results sent to EMR interfaces.
+export const DELIVERY_TONES = {
+    pending: 'pending',
+    leased: 'info',
+    done: 'good',
+    rejected: 'danger',
+    failed: 'danger',
+    superseded: 'neutral',
+    cancelled: 'neutral',
 };
 export const CONNECTION_TONES = {
     connected: 'good',

@@ -16,6 +16,7 @@ import { formatDateTime } from "../lib/lis";
 import StatusBadge, { MESSAGE_TONES } from "../components/StatusBadge";
 
 const CHANNELS = ["instrument", "file", "mllp"];
+const OUT_STATUSES = ["queued", "acknowledged", "rejected", "failed", "superseded"];
 
 const STATUSES = [
   "matched",
@@ -29,7 +30,8 @@ const STATUSES = [
 ];
 
 // The message log: what each analyzer sent and what Scopex did with it,
-// HL7 result files, and orders from EMR interfaces. One message:
+// HL7 result files, orders from EMR interfaces, and (direction out) the
+// results Scopex sent EMRs. One message:
 // /messages/:id.
 export default function MessagesPage() {
   const { id } = useParams();
@@ -43,6 +45,7 @@ function MessageList() {
   const [error, setError] = useState(false);
   const [query, setQuery] = useState(params.get("q") ?? "");
   const filters = {
+    direction: params.get("direction") ?? "",
     instrument: params.get("instrument") ?? "",
     channel: params.get("channel") ?? "",
     endpoint: params.get("endpoint") ?? "",
@@ -86,6 +89,8 @@ function MessageList() {
     const next = new URLSearchParams(params);
     if (v) next.set(k, v);
     else next.delete(k);
+    // Sent and received messages have different statuses.
+    if (k === "direction") next.delete("status");
     setParams(next, { replace: true });
   };
 
@@ -149,6 +154,15 @@ function MessageList() {
         </select>
         <select
           className="select"
+          value={filters.direction}
+          onChange={(e) => setFilter("direction", e.target.value)}
+          aria-label={t("messages.direction")}
+        >
+          <option value="">{t("messages.direction.in")}</option>
+          <option value="out">{t("messages.direction.out")}</option>
+        </select>
+        <select
+          className="select"
           value={filters.channel}
           onChange={(e) => setFilter("channel", e.target.value)}
           aria-label={t("messages.channel")}
@@ -167,7 +181,7 @@ function MessageList() {
           aria-label={t("messages.status")}
         >
           <option value="">{t("messages.allStatuses")}</option>
-          {STATUSES.map((s) => (
+          {(filters.direction === "out" ? OUT_STATUSES : STATUSES).map((s) => (
             <option key={s} value={s}>
               {t(`messageStatus.${s}`)}
             </option>
@@ -209,9 +223,11 @@ function MessageList() {
                       </Link>
                     </td>
                     <td data-label={t("messages.from")}>
-                      {m.channel === "file"
-                        ? t("messages.file")
-                        : m.endpointName || m.instrumentName || "—"}
+                      {m.direction === "out"
+                        ? m.endpointName || "—"
+                        : m.channel === "file"
+                          ? t("messages.file")
+                          : m.endpointName || m.instrumentName || "—"}
                     </td>
                     <td
                       data-label={t("messages.samples")}
@@ -232,7 +248,7 @@ function MessageList() {
                     <td data-label={t("messages.status")}>
                       <StatusBadge
                         status={m.status}
-                        prefix={m.endpoint ? "emrStatus" : "messageStatus"}
+                        prefix={m.endpoint && m.direction !== "out" ? "emrStatus" : "messageStatus"}
                         tones={MESSAGE_TONES}
                       />
                       {m.counts && (
@@ -307,7 +323,8 @@ function MessageDetail({ id }) {
     return <p className="banner banner-error">{t("messages.notFound")}</p>;
   if (!data) return <p className="muted">{t("common.loading")}</p>;
   const { message: m, summary, tests, unmatched } = data;
-  const fromEmr = Boolean(m.endpoint);
+  const sent = m.direction === "out";
+  const fromEmr = Boolean(m.endpoint) && !sent;
   const waiting = fromEmr && (m.status === "error" || m.status === "partial");
 
   const act = async (fn, done) => {
@@ -343,7 +360,9 @@ function MessageDetail({ id }) {
             <Link to="/messages">{t("messages.title")}</Link>
           </nav>
           <h1>
-            {m.channel === "file"
+            {sent
+              ? t("messages.sentTo", { name: m.endpointName || "—" })
+              : m.channel === "file"
               ? t("messages.fileMessage")
               : fromEmr
                 ? t("messages.fromEmr", { name: m.endpointName || "—" })

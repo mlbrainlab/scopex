@@ -26,6 +26,8 @@ const PAGE = 50;
 const listQuery = z.object({
     instrument: z.string().refine((id) => mongoose.isValidObjectId(id)).optional(),
     endpoint: z.string().refine((id) => mongoose.isValidObjectId(id)).optional(),
+    // in: what Scopex took in; out: results it sent EMRs.
+    direction: z.enum(['in', 'out']).default('in'),
     // Messages that still wait for someone: EMR orders in error or partial.
     open: z.enum(['true']).optional(),
     status: z.enum(MESSAGE_STATUSES).optional(),
@@ -74,7 +76,7 @@ export function messagesRouter() {
         validate(listQuery, 'query'),
         handle(async (req, res) => {
             const q = req.valid!.query as z.infer<typeof listQuery>;
-            const filter: Record<string, unknown> = { direction: 'in' };
+            const filter: Record<string, unknown> = { direction: q.direction };
             if (q.instrument) filter.instrument = q.instrument;
             if (q.endpoint) filter.endpoint = q.endpoint;
             if (q.open) Object.assign(filter, OPEN_PROBLEMS, q.endpoint ? { endpoint: q.endpoint } : {});
@@ -101,7 +103,10 @@ export function messagesRouter() {
             const { raw, contentKey: _key, recordsHash: _hash, ...rest } = message;
             const [named] = await withNames([rest]);
             await auditReq(req, { action: 'message.read', entity: 'message', entityId: message._id });
-            res.json({ message: named, ...(message.endpoint ? { tests: testsOf(raw) } : { summary: summarize(raw, message.protocol ?? 'hl7') }), unmatched });
+            // Orders from an EMR list their tests; anything else (results in,
+            // or results sent out) its results.
+            const order = message.endpoint && message.direction === 'in';
+            res.json({ message: named, ...(order ? { tests: testsOf(raw) } : { summary: summarize(raw, message.protocol ?? 'hl7') }), unmatched });
         }),
     );
 
@@ -136,7 +141,7 @@ export function messagesRouter() {
         validate(z.object({ note: z.string().trim().min(1).max(300) })),
         handle(async (req, res) => {
             const message = await load(String(req.params.id));
-            if (!message.endpoint || !['error', 'partial'].includes(String(message.status))) throw new Problem(409, 'not_open', 'Only EMR orders that wait for someone can be set aside');
+            if (!message.endpoint || message.direction !== 'in' || !['error', 'partial'].includes(String(message.status))) throw new Problem(409, 'not_open', 'Only EMR orders that wait for someone can be set aside');
             await Message.updateOne({ _id: message._id }, { $set: { status: 'resolved', resolvedBy: actorOf(req), resolvedAt: new Date(), note: (req.valid!.body as { note: string }).note } });
             await auditReq(req, { action: 'message.resolved', entity: 'message', entityId: message._id });
             res.json({ status: 'resolved' });

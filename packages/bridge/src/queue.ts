@@ -23,8 +23,15 @@ export interface InboundRow {
 
 export interface JobResult {
     id: string;
+    // print: a print job; delivery: results sent to an EMR.
+    kind: 'print' | 'delivery';
+    // Finished for good: printed, or (delivery) the EMR answered. Otherwise
+    // the attempt failed, and Scopex may hand the job out again.
     ok: boolean;
     error: string;
+    // delivery: accepted, rejected or failed, and the EMR's ACK code.
+    outcome: string;
+    code: string;
     acked: boolean;
 }
 
@@ -32,6 +39,17 @@ export interface QueueStats {
     pending: number;
     oldestPendingAt: string | null;
 }
+
+interface JobRow {
+    id: string;
+    kind: string;
+    ok: number;
+    error: string;
+    outcome: string;
+    code: string;
+    acked: number;
+}
+const jobOf = (r: JobRow): JobResult => ({ id: r.id, kind: r.kind === 'delivery' ? 'delivery' : 'print', ok: Boolean(r.ok), error: r.error, outcome: r.outcome, code: r.code, acked: Boolean(r.acked) });
 
 export class Queue {
     private readonly db: DatabaseSync;
@@ -67,6 +85,13 @@ export class Queue {
         // Added with EMR interfaces: a queue from an older bridge gains it.
         const columns = this.db.prepare('PRAGMA table_info(inbound)').all() as { name: string }[];
         if (!columns.some((c) => c.name === 'channel')) this.db.exec("ALTER TABLE inbound ADD COLUMN channel TEXT NOT NULL DEFAULT 'instrument'");
+        // Added with results for EMRs.
+        const jobColumns = (this.db.prepare('PRAGMA table_info(jobs)').all() as { name: string }[]).map((c) => c.name);
+        if (!jobColumns.includes('kind')) {
+            this.db.exec(`ALTER TABLE jobs ADD COLUMN kind TEXT NOT NULL DEFAULT 'print';
+                ALTER TABLE jobs ADD COLUMN outcome TEXT NOT NULL DEFAULT '';
+                ALTER TABLE jobs ADD COLUMN code TEXT NOT NULL DEFAULT '';`);
+        }
     }
 
     // Stores a message as received; returns its id. Throws if it couldn't be
@@ -155,14 +180,17 @@ export class Queue {
     // never the labels.
 
     jobResult(id: string): JobResult | null {
-        const row = this.db.prepare('SELECT id, ok, error, acked FROM jobs WHERE id = ?').get(id) as { id: string; ok: number; error: string; acked: number } | undefined;
-        return row ? { id: row.id, ok: Boolean(row.ok), error: row.error, acked: Boolean(row.acked) } : null;
+        const row = this.db.prepare('SELECT id, kind, ok, error, outcome, code, acked FROM jobs WHERE id = ?').get(id) as unknown as JobRow | undefined;
+        return row ? jobOf(row) : null;
     }
 
-    jobFinished(id: string, ok: boolean, error = '', now = new Date()) {
+    jobFinished(id: string, ok: boolean, error = '', now = new Date(), { kind = 'print', outcome = '', code = '' }: { kind?: JobResult['kind']; outcome?: string; code?: string } = {}) {
         this.db
-            .prepare('INSERT INTO jobs (id, ok, error, acked, finished_at) VALUES (?, ?, ?, 0, ?) ON CONFLICT(id) DO UPDATE SET ok = excluded.ok, error = excluded.error, acked = 0, finished_at = excluded.finished_at')
-            .run(id, ok ? 1 : 0, error.slice(0, 300), now.toISOString());
+            .prepare(
+                `INSERT INTO jobs (id, kind, ok, error, outcome, code, acked, finished_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+                 ON CONFLICT(id) DO UPDATE SET ok = excluded.ok, error = excluded.error, outcome = excluded.outcome, code = excluded.code, acked = 0, finished_at = excluded.finished_at`,
+            )
+            .run(id, kind, ok ? 1 : 0, error.slice(0, 300), outcome, code.slice(0, 2), now.toISOString());
     }
 
     jobAcked(id: string) {
@@ -170,12 +198,7 @@ export class Queue {
     }
 
     unackedJobs(): JobResult[] {
-        return (this.db.prepare('SELECT id, ok, error, acked FROM jobs WHERE acked = 0 ORDER BY finished_at').all() as { id: string; ok: number; error: string; acked: number }[]).map((r) => ({
-            id: r.id,
-            ok: Boolean(r.ok),
-            error: r.error,
-            acked: false,
-        }));
+        return (this.db.prepare('SELECT id, kind, ok, error, outcome, code, acked FROM jobs WHERE acked = 0 ORDER BY finished_at').all() as unknown as JobRow[]).map(jobOf);
     }
 
     get(key: string): string | null {
