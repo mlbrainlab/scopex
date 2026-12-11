@@ -71,7 +71,9 @@ async function check(body: EndpointInput, selfId?: unknown) {
 }
 
 // Messages from an EMR that couldn't be used and still wait for someone.
-export const OPEN_PROBLEMS = { endpoint: { $exists: true }, direction: 'in', status: { $in: ['error', 'partial'] } } as const;
+// Messages that aren't orders (an EMR often sends ADT on the same link) are
+// recorded but wait for nobody.
+export const OPEN_PROBLEMS = { endpoint: { $exists: true }, direction: 'in', status: { $in: ['error', 'partial'] }, code: { $nin: ['not_order'] } } as const;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function withState(endpoints: Record<string, any>[]) {

@@ -5,6 +5,7 @@ import Message, { MESSAGE_STATUSES } from '../models/Message.ts';
 import Instrument from '../models/Instrument.ts';
 import Endpoint from '../models/Endpoint.ts';
 import { readOrderMessage, reprocessOrders } from '../emr/ordersIn.ts';
+import { OPEN_PROBLEMS } from './endpoints.ts';
 import { parseMessage } from '@scopex/shared/hl7/message';
 import { actorOf } from '../middleware/session.js';
 import UnmatchedResult from '../models/UnmatchedResult.ts';
@@ -76,7 +77,7 @@ export function messagesRouter() {
             const filter: Record<string, unknown> = { direction: 'in' };
             if (q.instrument) filter.instrument = q.instrument;
             if (q.endpoint) filter.endpoint = q.endpoint;
-            if (q.open) Object.assign(filter, { endpoint: q.endpoint ?? { $exists: true }, status: { $in: ['error', 'partial'] } });
+            if (q.open) Object.assign(filter, OPEN_PROBLEMS, q.endpoint ? { endpoint: q.endpoint } : {});
             if (q.status && !q.open) filter.status = q.status;
             if (q.channel) filter.channel = q.channel;
             if (q.day) {

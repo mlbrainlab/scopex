@@ -229,6 +229,45 @@ describe('orders in', () => {
         expect((await push(orm(p, [['NW', 'PL-72', 'CBC']]), { b: other })).body.outcomes[0]).toMatchObject({ status: 'error', code: 'unknown_endpoint' });
     });
 
+    test('a placer number reused for another test or patient is never trusted', async () => {
+        const p = person();
+        await push(orm(p, [['NW', 'PL-80', 'CBC']]));
+        // The same number for another test.
+        expect((await push(orm(p, [['NW', 'PL-80', 'BIOCHEM']]))).body.outcomes[0]).toMatchObject({ status: 'error', code: 'placer_reused' });
+        // The same number for another patient.
+        const q = person();
+        expect((await push(orm(q, [['NW', 'PL-80', 'CBC']]))).body.outcomes[0]).toMatchObject({ status: 'error', code: 'placer_reused' });
+        // A cancel naming another patient cancels nothing.
+        expect((await push(orm(q, [['CA', 'PL-80', 'CBC']]))).body.outcomes[0]).toMatchObject({ status: 'error', code: 'patient_mismatch' });
+        expect((await Order.findOne({ placerKeys: `${emr._id}:PL-80` }).lean()).status).not.toBe('cancelled');
+        expect(await Order.countDocuments({ placerKeys: `${emr._id}:PL-80` })).toBe(1);
+    });
+
+    test('only messages that still wait can be processed again; a wrong sender stays refused', async () => {
+        const p = person();
+        await push(orm(p, [['NW', 'PL-90', 'NOTATEST']]));
+        const msg = await Message.findOne({ specimenIds: 'PL-90' }).lean();
+        await agents.admin.post(`/api/v1/messages/${msg._id}/resolve`).send({ note: 'Ordered by hand' });
+        expect((await agents.admin.post(`/api/v1/messages/${msg._id}/reprocess`)).body.code).toBe('not_open');
+        const done = await Message.findOne({ status: 'matched', endpoint: emr._id }).lean();
+        expect((await agents.admin.post(`/api/v1/messages/${done._id}/reprocess`)).body.code).toBe('not_open');
+
+        await push(orm(p, [['NW', 'PL-91', 'CBC']], { sender: 'OTHER|PLACE' }));
+        const wrong = await Message.findOne({ specimenIds: 'PL-91' }).lean();
+        expect(wrong.code).toBe('wrong_sender');
+        expect((await agents.admin.post(`/api/v1/messages/${wrong._id}/reprocess`)).body).toMatchObject({ status: 'error', problem: { code: 'wrong_sender' } });
+        expect(await Order.exists({ placerKeys: `${emr._id}:PL-91` })).toBeNull();
+    });
+
+    test('messages that aren’t orders are recorded, but wait for nobody', async () => {
+        const before = (await agents.technician.get('/api/v1/unmatched/count')).body.emrOrders;
+        const adt = `MSH|^~\\&|HIS|GENERAL|SCOPEX|LAB|20261211101500||ADT^A01|A${++control}|P|2.5.1\rPID|1||X9`;
+        expect((await push(adt)).body.outcomes[0]).toMatchObject({ status: 'error', code: 'not_order' });
+        expect((await agents.technician.get('/api/v1/unmatched/count')).body.emrOrders).toBe(before);
+        const open = (await agents.technician.get('/api/v1/messages?open=true')).body.messages;
+        expect(open.some((m) => m.code === 'not_order')).toBe(false);
+    });
+
     test('the message log filters EMR messages; raw text stays admin only', async () => {
         const list = (await agents.technician.get('/api/v1/messages?channel=mllp')).body.messages;
         expect(list.length).toBeGreaterThan(5);

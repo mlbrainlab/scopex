@@ -89,7 +89,7 @@ Lab bridge (Node service) ──────────────┘   push: 
   - **HL7 analyzer host queries** (IHE LAW QBP^Q11) come in Phase 5 with the order messages.
 - **EMR interface (Phase 5).**
   - **Orders in (5a).** An **EMR interface** (`Endpoint`) belongs to a bridge, which listens for the EMR's ORM^O01 and OML^O21 over MLLP. As with analyzers, the EMR gets AA only after the bridge's queue write, so Scopex can never refuse a message afterwards: every message is recorded, and one that couldn't be used waits for someone (counted in the menu badge beside unmatched results), to be processed again after the cause is fixed, or set aside with a note.
-    - One Scopex order per message; each test is keyed by `(interface, placer order number)` (`Order.placerKeys`, unique), so a test sent again is never ordered twice and a later message with new tests makes a new order. Messages are deduplicated by the same content key as other HL7.
+    - One Scopex order per message; each test is keyed by `(interface, placer order number)` (`Order.placerKeys`, unique, built at startup), so a test sent again is never ordered twice and a later message with new tests makes a new order. A placer number already on another patient or test is never trusted, and a cancel must name the order's patient. Messages are deduplicated by the same content key as other HL7.
     - Test codes: the interface's code map, then the catalogue's codes. Patients: by MRN, with the same name and date-of-birth check as imports.
     - Cancels apply to whole orders only, and never once a result was released.
     - Only addresses on the interface's list may connect (the bridge closes others), and an optional MSH-3/MSH-4 check refuses other senders. MLLP has no encryption: hospital network or VPN.

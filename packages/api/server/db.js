@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { config } from './config.js';
 import { migrateMessages } from './models/Message.ts';
+import Order from './models/Order.js';
 import { logger } from './logger.js';
 
 // One connection per process. On serverless platforms the module stays warm
@@ -29,6 +30,14 @@ async function migrate() {
         await migrateMessages();
     } catch (err) {
         logger.error({ err }, 'message migration failed; it runs again at the next start');
+    }
+    // The unique placer index (EMR orders) must exist before an EMR's
+    // message can be placed, or two deliveries at once could order a test
+    // twice: built here rather than left to Mongoose's background build.
+    try {
+        await Order.createIndexes();
+    } catch (err) {
+        logger.error({ err }, 'order indexes could not be built; they are tried again at the next start');
     }
 }
 

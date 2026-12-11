@@ -112,6 +112,12 @@ interface ItemProblem {
 
 const firstOf = (problems: ItemProblem[]) => problems[0];
 
+const sameMrn = (mrn: unknown) => String(mrn ?? '').trim().toLowerCase();
+const mrnOfOrder = async (patient: unknown) => sameMrn((await Patient.findById(patient, { mrn: 1 }).lean())?.mrn);
+
+export const senderMatches = (endpoint: Pick<EndpointDoc, 'senderApp' | 'senderFacility'>, sender: OrderMessage['sender']) =>
+    (!endpoint.senderApp || sameName(endpoint.senderApp, sender.app)) && (!endpoint.senderFacility || sameName(endpoint.senderFacility, sender.facility));
+
 const cataloguePanels = () => Panel.find({ active: true }, { code: 1, codes: 1 }).lean();
 
 function panelFor(item: OrderItem, endpoint: EndpointDoc, panels: Awaited<ReturnType<typeof cataloguePanels>>): string | null {
@@ -157,6 +163,19 @@ export async function processOrders(doc: { _id: Types.ObjectId; raw?: string | n
     let created = 0;
     let cancelled = 0;
 
+    // The interface may name its EMR: another sender's message is never used.
+    if (!senderMatches(endpoint, order.sender)) {
+        const n = order.items.length;
+        return {
+            status: 'error',
+            accessions: [],
+            created: 0,
+            cancelled: 0,
+            problem: { code: 'wrong_sender', reason: `The message names ${[order.sender.app, order.sender.facility].filter(Boolean).join(' / ') || 'no sender'}, not this interface’s EMR` },
+            counts: { results: n, matched: 0, unmatched: n, qc: 0 },
+        };
+    }
+
     const wanted = order.items.filter((i) => i.control === 'NW');
     const cancels = order.items.filter((i) => ['CA', 'OC', 'DC'].includes(i.control));
     for (const i of order.items.filter((x) => !['NW', 'CA', 'OC', 'DC'].includes(x.control))) {
@@ -171,8 +190,14 @@ export async function processOrders(doc: { _id: Types.ObjectId; raw?: string | n
             problems.push({ code: 'no_placer', reason: `Test ${item.code || '?'} has no placer order number (OBR-2 or ORC-2)` });
             continue;
         }
-        if (await Order.exists({ placerKeys: placerKey(endpoint._id, item.placer) })) {
-            done += 1;
+        // Ordered before: the same test for the same patient is done; the
+        // number on another patient or test is the EMR reusing it, which
+        // someone has to look at.
+        const existing = await Order.findOne({ placerKeys: placerKey(endpoint._id, item.placer) }, { patient: 1, placerTests: 1, accession: 1 }).lean();
+        if (existing) {
+            const code = existing.placerTests?.find((t) => t.placer === item.placer)?.code;
+            if ((await mrnOfOrder(existing.patient)) === sameMrn(order.patient.mrn) && norm(code) === norm(item.code)) done += 1;
+            else problems.push({ code: 'placer_reused', reason: `Placer number ${item.placer} is already on ${existing.accession}, for another patient or test` });
             continue;
         }
         const panel = panelFor(item, endpoint, panels);
@@ -215,6 +240,10 @@ export async function processOrders(doc: { _id: Types.ObjectId; raw?: string | n
         const mine = (o.placerKeys ?? []).filter((k) => keys.has(k)).length;
         if (o.status === 'cancelled') {
             done += mine;
+            continue;
+        }
+        if ((await mrnOfOrder(o.patient)) !== sameMrn(order.patient.mrn)) {
+            problems.push({ code: 'patient_mismatch', reason: `The EMR cancelled ${o.accession}, but for another patient` });
             continue;
         }
         if (!(o.placerKeys ?? []).every((k) => keys.has(k))) {
@@ -262,6 +291,9 @@ async function settle(doc: { _id: Types.ObjectId; raw?: string | null; accession
 export async function reprocessOrders(messageId: Types.ObjectId) {
     const doc = await Message.findById(messageId).lean();
     if (!doc?.endpoint) throw new Problem(400, 'not_emr', 'Only orders from an EMR interface can be processed again');
+    // Only a message that still waits: one set aside (ordered by hand, say)
+    // or already done would order its tests twice.
+    if (doc.status !== 'error' && doc.status !== 'partial') throw new Problem(409, 'not_open', 'Only messages that still wait for someone can be processed again');
     const endpoint = await loadEndpoint(doc.endpoint);
     if (!endpoint) throw new Problem(409, 'no_endpoint', 'The EMR interface for this message was removed');
     try {
@@ -312,7 +344,7 @@ export async function ingestOrders(bridge: { _id: Types.ObjectId }, pushed: Push
             throw err;
         }
         const fields = { ...key, type: read.type, specimenIds: [...new Set(read.items.map((i) => i.placer).filter(Boolean))] };
-        if ((endpoint.senderApp && !sameName(endpoint.senderApp, read.sender.app)) || (endpoint.senderFacility && !sameName(endpoint.senderFacility, read.sender.facility))) {
+        if (!senderMatches(endpoint, read.sender)) {
             return await error('wrong_sender', `The message names ${[read.sender.app, read.sender.facility].filter(Boolean).join(' / ') || 'no sender'}, not this interface’s EMR`, msg.text, fields);
         }
         const ck = contentKey('in', key);
@@ -326,7 +358,7 @@ export async function ingestOrders(bridge: { _id: Types.ObjectId }, pushed: Push
                 ...(same ? {} : { code: 'message_differs', reason: 'A different message with the same sender, control ID and time was already received.' }),
             });
             // The EMR sent again a message that couldn't be used: try it again.
-            if (same && (seen.status === 'error' || seen.status === 'partial') && seen.endpoint) await settle(seen, endpoint);
+            if (same && (seen.status === 'error' || seen.status === 'partial') && String(seen.endpoint) === String(endpoint._id)) await settle(seen, endpoint);
             return { queueId, status: same ? 'duplicate' : 'error', orders: { created: 0, cancelled: 0, problems: same ? 0 : 1 } };
         }
         const doc = await store(msg.text, { ...fields, contentKey: ck, status: 'received' });
