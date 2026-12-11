@@ -1,10 +1,13 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
+import { EXPORT_FOLDER } from '@scopex/shared/bridge/contract';
 import Endpoint from '../models/Endpoint.ts';
 import Instrument from '../models/Instrument.ts';
 import Bridge from '../models/Bridge.ts';
 import Message from '../models/Message.ts';
+import Delivery from '../models/Delivery.ts';
+import { endpointChanged, resendEndpoint } from '../emr/deliveries.ts';
 import Panel from '../models/Panel.js';
 import { actorOf, requireAuth, requireRole } from '../middleware/session.js';
 import { validate } from '../middleware/errors.js';
@@ -33,7 +36,27 @@ const endpointSchema = z.object({
             port: z.number().int().min(1).max(65535).optional(),
             allowFrom: z.array(address).max(20).default([]),
         })
+        .default({ enabled: false, host: '', allowFrom: [] })
         .refine((o) => !o.enabled || o.port, { message: 'Choose the port the bridge listens on', path: ['port'] }),
+    // Results out: over MLLP to the EMR (the bridge connects to host:port),
+    // or as files in a folder under the bridge's export folder.
+    resultsOut: z
+        .object({
+            enabled: z.boolean().default(false),
+            kind: z.enum(['mllp', 'file']).default('mllp'),
+            host: z
+                .string()
+                .trim()
+                .max(255)
+                .regex(/^[A-Za-z0-9.:-]*$/, 'A host name or IP address')
+                .default(''),
+            port: z.number().int().min(1).max(65535).optional(),
+            folder: z.string().trim().max(330).default(''),
+            scope: z.enum(['ordered', 'all']).default('ordered'),
+        })
+        .default({ enabled: false, kind: 'mllp', host: '', folder: '', scope: 'ordered' })
+        .refine((o) => !o.enabled || o.kind !== 'mllp' || (o.host && o.port), { message: 'Give the EMR’s address and port', path: ['host'] })
+        .refine((o) => !o.enabled || o.kind !== 'file' || EXPORT_FOLDER.test(o.folder), { message: 'A folder name: letters, digits, dot, dash and underscore, no ".."', path: ['folder'] }),
     codeMap: z
         .array(z.object({ code: z.string().trim().min(1).max(80), panel: z.string().trim().toUpperCase().min(1).max(40) }))
         .max(1000)
@@ -81,6 +104,13 @@ async function withState(endpoints: Record<string, any>[]) {
     const problems = new Map(
         (await Message.aggregate([{ $match: { ...OPEN_PROBLEMS, endpoint: { $in: endpoints.map((e) => e._id) } } }, { $group: { _id: '$endpoint', n: { $sum: 1 } } }])).map((r) => [String(r._id), r.n]),
     );
+    const byStatus = await Delivery.aggregate([
+        { $match: { endpoint: { $in: endpoints.map((e) => e._id) }, status: { $in: ['failed', 'rejected', 'pending', 'leased'] } } },
+        { $group: { _id: { endpoint: '$endpoint', open: { $in: ['$status', ['pending', 'leased']] } }, n: { $sum: 1 }, oldest: { $min: '$queuedAt' } } },
+    ]);
+    const undelivered = new Map(byStatus.filter((r) => !r._id.open).map((r) => [String(r._id.endpoint), r.n]));
+    // Waiting to be sent: a bridge that is offline, or doesn't send results yet.
+    const waiting = new Map(byStatus.filter((r) => r._id.open).map((r) => [String(r._id.endpoint), { n: r.n, oldest: r.oldest }]));
     return endpoints.map((e) => {
         const bridge = bridges.get(String(e.bridge));
         const connection = bridge?.status?.instruments?.find((s) => s.id === String(e._id));
@@ -90,9 +120,14 @@ async function withState(endpoints: Record<string, any>[]) {
             bridgeRevoked: Boolean(bridge?.revokedAt),
             bridgeLastSeenAt: bridge?.lastSeenAt,
             // Seen, but too old to listen for EMR orders.
-            bridgeOutdated: Boolean(bridge?.lastSeenAt) && !(bridge?.status?.features ?? []).includes('emr-orders'),
+            bridgeOutdated:
+                Boolean(bridge?.lastSeenAt) &&
+                [e.ordersIn?.enabled && 'emr-orders', e.resultsOut?.enabled && 'emr-results'].some((f) => f && !(bridge?.status?.features ?? []).includes(f)),
             connection: connection ? { state: connection.state, detail: connection.detail, since: connection.since } : null,
             problems: problems.get(String(e._id)) ?? 0,
+            undelivered: undelivered.get(String(e._id)) ?? 0,
+            waiting: waiting.get(String(e._id))?.n ?? 0,
+            oldestWaitingAt: waiting.get(String(e._id))?.oldest ?? null,
         };
     });
 }
@@ -125,7 +160,7 @@ export function endpointsRouter() {
             const body = req.valid!.body as EndpointInput;
             await check(body);
             const endpoint = await Endpoint.create({ ...body, createdBy: actorOf(req) });
-            await auditReq(req, { action: 'endpoint.created', entity: 'endpoint', entityId: endpoint._id, details: { name: body.name, ordersIn: body.ordersIn.enabled } });
+            await auditReq(req, { action: 'endpoint.created', entity: 'endpoint', entityId: endpoint._id, details: { name: body.name, ordersIn: body.ordersIn.enabled, resultsOut: body.resultsOut.enabled } });
             const [one] = await withState([endpoint.toObject()]);
             res.status(201).json(one);
         }),
@@ -142,8 +177,19 @@ export function endpointsRouter() {
             const after = await Endpoint.findByIdAndUpdate(before._id, { $set: { ...body, updatedBy: actorOf(req) } }, { returnDocument: 'after' }).lean();
             const fields = (Object.keys(body) as (keyof EndpointInput)[]).filter((k) => JSON.stringify(body[k]) !== JSON.stringify(k === 'bridge' ? String(before.bridge) : before[k]));
             await auditReq(req, { action: 'endpoint.updated', entity: 'endpoint', entityId: before._id, details: { fields } });
+            await endpointChanged(after!, actorOf(req));
             const [one] = await withState([after!]);
             res.json(one);
+        }),
+    );
+
+    // Sends everything that failed or was refused for this interface again.
+    router.post(
+        '/:id/resend',
+        requireRole('admin'),
+        handle(async (req, res) => {
+            const endpoint = await load(String(req.params.id));
+            res.json({ queued: await resendEndpoint(String(endpoint._id), actorOf(req)) });
         }),
     );
 

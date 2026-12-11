@@ -1,3 +1,4 @@
+import type { ClientSession } from 'mongoose';
 import { ageInDays } from '@scopex/shared/flags';
 import Report, { currentVersion } from '../models/Report.js';
 import Order from '../models/Order.js';
@@ -88,9 +89,9 @@ export const patientContext = (patient: ResultContext['patient'], specimen: Resu
 
 // Applies an update only to the revision that was read, so two people can't
 // overwrite each other, and a version can't change while it is being verified.
-export async function writeReport(report: { _id: unknown; rev: number }, clientRev: number | undefined, update: Record<string, unknown>) {
+export async function writeReport(report: { _id: unknown; rev: number }, clientRev: number | undefined, update: Record<string, unknown>, session?: ClientSession) {
     if (clientRev != null && clientRev !== report.rev) throw changed();
-    const res = await Report.updateOne({ _id: report._id, rev: report.rev }, { ...update, $inc: { rev: 1 } });
+    const res = await Report.updateOne({ _id: report._id, rev: report.rev }, { ...update, $inc: { rev: 1 } }, { session });
     if (res.matchedCount === 0) throw changed();
 }
 

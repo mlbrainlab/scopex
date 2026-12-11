@@ -190,7 +190,36 @@ npm run simulate -- --emr --connect 127.0.0.1:6661 --mrn SIM-1 --test CBC --test
 npm run simulate -- --emr --connect 127.0.0.1:6661 --mrn SIM-1 --test CBC --test BIOCHEM --cancel
 ```
 
-Results going back to the EMR (ORU^R01) come in Phase 5b.
+### Results back to the EMR
+
+An EMR interface can also get the results: when a test's results are released, the bridge sends them as an HL7 v2.5.1 **ORU^R01** with the EMR's placer number, and a released correction is sent again marked `C`. This needs a bridge from Phase 5b or later.
+
+1. Edit the interface and tick **Send released results to this EMR**. Choose how:
+   - **MLLP**: the EMR's address and port. The bridge connects to the EMR for each message and waits up to 30 seconds for its acknowledgement. `AA` means delivered; `AE` or `AR` means the EMR refused them, and they are listed for someone to look at.
+   - **Files in a folder**: a folder name inside the bridge's export folder (`SCOPEX_EXPORT_DIR`, by default `export` in the data folder). Each message is written as `<control ID>.hl7`, first under a temporary name, so a program watching the folder never reads half a message. Files are readable by the bridge's user and its group (0640), so run the program that collects them in the same group.
+2. Choose **Which results**: those of the orders this EMR sent, or every order's (orders made in the lab too). Historical records go only when exporting them is turned on in lab settings.
+3. Map the test codes as for orders: the EMR's code goes in OBR-4.
+
+When the EMR can't be reached, the results wait and are tried again, waiting longer each time (up to 10 minutes), for three days. When it answers badly, they are tried 10 times. What didn't arrive is listed under **Instruments → EMR interfaces → Results that didn't arrive**: an admin can **Send again** (one, or all for an interface) once the cause is fixed, or **Stop** them. The order page shows where each test's results went, and an admin can send an order's results again from there. Sent messages are in the message log under **Direction: Sent to EMRs**.
+
+With Docker Compose, the export folder is in the `bridge-data` volume (`/data/export`). To have the files on the host, mount a folder instead, and make it writable by the container's user (uid 1000):
+
+```yaml
+  bridge:
+    environment:
+      SCOPEX_EXPORT_DIR: /export
+    volumes:
+      - ./hl7-out:/export
+```
+
+The simulator can act as an EMR that takes results, and prints each one (control ID, placer number, test, count; no patient details):
+
+```bash
+npm run simulate -- --emr --listen 6662
+npm run simulate -- --emr --listen 6662 --refuse
+```
+
+SFTP delivery is planned for later. Until then, use a folder and a file-transfer program the hospital already runs.
 
 ## Checking it works
 
@@ -223,6 +252,7 @@ Environment variables for the bridge:
 | `SCOPEX_URL` | | The Scopex address, used by `pair` when `--url` is not given. |
 | `SCOPEX_ALLOW_HTTP` | `false` (`true` in Compose) | Lets `pair` use a plain `http://` address. Only on a network you trust. |
 | `POLL_SECONDS` | `10` | How often the bridge checks in with Scopex for changes. |
+| `SCOPEX_EXPORT_DIR` | `export` in the data folder | Where EMR interfaces that take files write them (each under its own folder). |
 | `RETENTION_DAYS` | `7` | How long delivered messages keep their text on the bridge computer. Records of them are deleted after 90 days. |
 | `LOG_LEVEL` | `info` | `debug` shows more. Logs never contain message text or results. |
 
@@ -232,4 +262,5 @@ Environment variables for the bridge:
 - **The data folder** holds the bridge's private key (`bridge.json`). Anyone with it can send results as this bridge. On Linux the bridge makes the folder and the file readable only by the account that runs it. On Windows it can't: put `SCOPEX_BRIDGE_DIR` in a folder only that account can open (**Properties → Security**), not under a shared folder. If the computer is lost, remove the bridge in **Admin → Lab bridges**, then add and pair a new one.
 - **The analyzer ports** accept any connection on the lab network. Keep them off networks that don't need them, with the computer's firewall.
 - **The EMR port** creates patients and orders. Give each EMR interface the EMR's addresses, and allow only those through the computer's firewall too. MLLP has no encryption: keep it on the hospital network, or carry it over a VPN.
+- **Results out** carry patient details. Over MLLP they travel unencrypted, as orders do: keep them on the hospital network, or carry them over a VPN. Files in the export folder stay until the EMR's program collects them: keep the folder private to the bridge and that program, and have the program delete what it collected.
 - **Removing a bridge** stops it at once. Its instruments and messages stay in Scopex.

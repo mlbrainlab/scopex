@@ -106,9 +106,10 @@ export const instrumentState = z.object({
 export type InstrumentState = z.infer<typeof instrumentState>;
 
 // What a bridge can do beyond analyzers. Scopex sends print jobs only to a
-// bridge that says it can print; emr-orders: it listens for EMR orders
+// bridge that says it can print; emr-orders: it listens for EMR orders;
+// emr-results: it sends results to EMRs (MLLP, or files in a folder)
 // (older bridges say nothing).
-export const BRIDGE_FEATURES = ['print', 'emr-orders'] as const;
+export const BRIDGE_FEATURES = ['print', 'emr-orders', 'emr-results'] as const;
 
 export const pollRequest = z.object({
     version: z.string().max(40),
@@ -132,6 +133,9 @@ export const pollResponse = z.object({
     // answered yet (in case the last answer never reached it). Read one by
     // one with printJob.
     jobs: z.array(z.unknown()).default([]),
+    // Results for EMRs, the same way (read with delivery); only for a bridge
+    // that says emr-results.
+    deliveries: z.array(z.unknown()).default([]),
 });
 export type PollResponse = z.infer<typeof pollResponse>;
 
@@ -156,6 +160,43 @@ export const jobAck = z.object({
 });
 export type JobAck = z.input<typeof jobAck>;
 export const jobAckResponse = z.object({ status: z.string() });
+
+// ---------- Deliveries: results for an EMR ----------
+
+// A folder under the bridge's export folder: plain names, no "..".
+export const EXPORT_FOLDER = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}(\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}){0,4}$/;
+// HL7 control IDs Scopex makes: also the file name of a file delivery.
+export const CONTROL_ID = /^[A-Za-z0-9_-]{1,40}$/;
+
+// An ORU^R01 to send: over MLLP to the EMR (then wait for its ACK naming
+// controlId), or written as <controlId>.hl7 in a folder.
+export const delivery = z.object({
+    id,
+    kind: z.literal('send_hl7'),
+    target: z.discriminatedUnion('kind', [
+        z.object({ kind: z.literal('mllp'), host: z.string().trim().min(1).max(255), port }),
+        z.object({ kind: z.literal('file'), folder: z.string().regex(EXPORT_FOLDER) }),
+    ]),
+    controlId: z.string().regex(CONTROL_ID),
+    hl7: z.string().min(1).max(MAX_ZPL),
+});
+export type Delivery = z.infer<typeof delivery>;
+
+// accepted: the EMR answered AA (or CA), or the file was written.
+// rejected: it answered AE, AR, CE or CR: sending again won't help.
+// failed: no connection, no answer in time, or an answer for another
+// message: tried again later. text: the EMR's reason, or the error.
+// controlId: the message this answers (one sent again has a new one).
+// unreachable: no connection to the EMR, or not tried because it was
+// unreachable a moment ago: retried for days, not counted as an attempt.
+export const deliveryAck = z.object({
+    controlId: z.string().regex(CONTROL_ID),
+    outcome: z.enum(['accepted', 'rejected', 'failed']),
+    ackCode: z.string().max(2).default(''),
+    text: z.string().max(300).default(''),
+    unreachable: z.boolean().default(false),
+});
+export type DeliveryAck = z.input<typeof deliveryAck>;
 
 // ---------- Messages from analyzers ----------
 

@@ -1,30 +1,33 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { t } from '../i18n';
-import { createEndpoint, errorMessage, fetchBridges, fetchEndpoints, fetchMessages, fetchPanels, reprocessMessage, updateEndpoint } from '../lib/api';
+import { createEndpoint, errorMessage, fetchBridges, fetchDeliveries, fetchEndpoints, fetchMessages, fetchPanels, reprocessMessage, resendDelivery, resendEndpoint, stopDelivery, updateEndpoint } from '../lib/api';
 import { authClient } from '../lib/auth';
 import { formatDateTime } from '../lib/lis';
-import StatusBadge, { CONNECTION_TONES, MESSAGE_TONES } from '../components/StatusBadge';
+import StatusBadge, { CONNECTION_TONES, DELIVERY_TONES, MESSAGE_TONES } from '../components/StatusBadge';
 import Drawer from '../components/Drawer';
 import { useToast } from '../components/Toast';
 
-// EMR interfaces: hospital systems that send orders through a lab bridge,
-// and the orders from them that couldn't be placed. Everyone sees them;
-// admins set them up and process messages again.
+// EMR interfaces: hospital systems that send orders through a lab bridge
+// and get released results back; the orders from them that couldn't be
+// placed, and the results that didn't arrive. Everyone sees them; admins
+// set them up, process messages again and send results again.
 export default function InterfacesPage() {
     const notify = useToast();
     const { data: session } = authClient.useSession();
     const isAdmin = session?.user.role === 'admin';
     const [endpoints, setEndpoints] = useState(null);
     const [waiting, setWaiting] = useState([]);
+    const [undelivered, setUndelivered] = useState([]);
     const [error, setError] = useState(false);
     const [editing, setEditing] = useState(null);
 
     const load = useCallback(
         () =>
-            Promise.all([fetchEndpoints(), fetchMessages({ open: 'true' })]).then(([e, m]) => {
+            Promise.all([fetchEndpoints(), fetchMessages({ open: 'true' }), fetchDeliveries()]).then(([e, m, d]) => {
                 setEndpoints(e);
                 setWaiting(m.messages);
+                setUndelivered(d);
             }, () => setError(true)),
         [],
     );
@@ -37,6 +40,17 @@ export default function InterfacesPage() {
             const res = await reprocessMessage(m._id);
             notify(res.problem ? res.problem.reason : t('messages.reprocessed'), res.problem ? 'error' : undefined);
             window.dispatchEvent(new Event('scopex:unmatched'));
+            await load();
+        } catch (err) {
+            notify(errorMessage(err, t('common.failed')), 'error');
+        }
+    };
+
+    // Send again, stop, or send all of an interface's again: then reload.
+    const act = async (call, done) => {
+        try {
+            const res = await call();
+            notify(typeof done === 'function' ? done(res) : done);
             await load();
         } catch (err) {
             notify(errorMessage(err, t('common.failed')), 'error');
@@ -81,6 +95,7 @@ export default function InterfacesPage() {
                                     <th scope="col">{t('interfaces.name')}</th>
                                     <th scope="col">{t('interfaces.connection')}</th>
                                     <th scope="col">{t('interfaces.ordersIn')}</th>
+                                    <th scope="col">{t('interfaces.resultsOut')}</th>
                                     <th scope="col">{t('interfaces.bridge')}</th>
                                     {isAdmin && (
                                         <th scope="col">
@@ -105,12 +120,20 @@ export default function InterfacesPage() {
                                             {e.ordersIn?.enabled ? `${e.ordersIn.host || '*'}:${e.ordersIn.port}` : t('interfaces.ordersOff')}
                                             {e.ordersIn?.enabled && <span className="muted block">{e.ordersIn.allowFrom?.length ? e.ordersIn.allowFrom.join(', ') : t('interfaces.anyAddress')}</span>}
                                         </td>
+                                        <td data-label={t('interfaces.resultsOut')} className="small">
+                                            {resultsOutOf(e)}
+                                        </td>
                                         <td data-label={t('interfaces.bridge')} className="small">
                                             {e.bridgeName}
                                         </td>
                                         {isAdmin && (
                                             <td>
                                                 <div className="row-actions">
+                                                    {e.undelivered > 0 && (
+                                                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => act(() => resendEndpoint(e._id), (r) => t('interfaces.resentAll', { count: r.queued }))}>
+                                                            {t('interfaces.resendAll')}
+                                                        </button>
+                                                    )}
                                                     <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(e)}>
                                                         {t('common.edit')}
                                                     </button>
@@ -185,6 +208,73 @@ export default function InterfacesPage() {
                 )}
             </section>
 
+            <section className="stack-sm section-gap" id="undelivered">
+                <h2 className="section-title">{t('interfaces.undeliveredTitle')}</h2>
+                <p className="muted small">{t('interfaces.undeliveredLede')}</p>
+                {undelivered.length === 0 ? (
+                    <p className="empty">{t('interfaces.undeliveredNone')}</p>
+                ) : (
+                    <div className="card table-card">
+                        <div className="table-scroll">
+                            <table className="table table-cards">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">{t('interfaces.when')}</th>
+                                        <th scope="col">{t('interfaces.from')}</th>
+                                        <th scope="col">{t('interfaces.test')}</th>
+                                        <th scope="col">{t('interfaces.reason')}</th>
+                                        {isAdmin && (
+                                            <th scope="col">
+                                                <span className="visually-hidden">{t('common.actions')}</span>
+                                            </th>
+                                        )}
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {undelivered.map((d) => (
+                                        <tr key={d._id}>
+                                            <td data-label={t('interfaces.when')} className="small nowrap">
+                                                {formatDateTime(d.failedAt ?? d.queuedAt)}
+                                                <span className="block">
+                                                    <StatusBadge status={d.status} prefix="deliveryStatus" tones={DELIVERY_TONES} />
+                                                </span>
+                                            </td>
+                                            <td data-label={t('interfaces.from')} className="small">
+                                                {d.endpointName || '—'}
+                                            </td>
+                                            <td data-label={t('interfaces.test')} className="small">
+                                                <Link className="text-link mono" to={`/orders/${d.accession}`}>
+                                                    {d.accession}
+                                                </Link>{' '}
+                                                · {d.panel}
+                                                {d.version > 1 && <span className="muted"> · {t('delivery.version', { n: d.version })}</span>}
+                                            </td>
+                                            <td data-label={t('interfaces.reason')} className="small">
+                                                {d.lastError}
+                                                {d.ackCode && <span className="mono"> ({d.ackCode})</span>}
+                                                {d.emrText && <span className="muted block">{t('interfaces.emrSaid', { text: d.emrText })}</span>}
+                                            </td>
+                                            {isAdmin && (
+                                                <td>
+                                                    <div className="row-actions">
+                                                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => act(() => resendDelivery(d._id), t('delivery.resent'))}>
+                                                            {t('delivery.resend')}
+                                                        </button>
+                                                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => act(() => stopDelivery(d._id), t('delivery.stopped'))}>
+                                                            {t('delivery.stop')}
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            )}
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                )}
+            </section>
+
             <EndpointDrawer
                 endpoint={editing}
                 onClose={() => setEditing(null)}
@@ -201,7 +291,7 @@ function connectionOf(e) {
     if (!e.active) return <span className="muted small">{t('interfaces.inactive')}</span>;
     if (e.bridgeRevoked) return <span className="muted small">{t('interfaces.bridgeRemoved')}</span>;
     if (e.bridgeOutdated) return <span className="text-warning small">{t('interfaces.bridgeOld')}</span>;
-    if (!e.ordersIn?.enabled) return <span className="muted small">{t('interfaces.ordersOff')}</span>;
+    if (!e.ordersIn?.enabled) return <span className="muted small">{e.resultsOut?.enabled ? t('interfaces.resultsOnly') : t('interfaces.ordersOff')}</span>;
     const state = e.connection?.state ?? 'unknown';
     return (
         <>
@@ -211,7 +301,42 @@ function connectionOf(e) {
     );
 }
 
-const blank = { name: '', bridge: '', senderApp: '', senderFacility: '', enabled: true, host: '', port: '', allowFrom: '', codeMap: [], active: true };
+function resultsOutOf(e) {
+    const out = e.resultsOut;
+    if (!out?.enabled) return <span className="muted">{t('interfaces.resultsOff')}</span>;
+    // One element: the phone layout gives each child of a cell a grid cell of its own.
+    return (
+        <div>
+            <span className="mono block">{out.kind === 'file' ? t('interfaces.toFolder', { folder: out.folder }) : `${out.host}:${out.port}`}</span>
+            <span className="muted block">{out.scope === 'all' ? t('interfaces.scopeAll') : t('interfaces.scopeOrdered')}</span>
+            {e.waiting > 0 && <span className="block">{t('interfaces.waitingSend', { count: e.waiting, since: formatDateTime(e.oldestWaitingAt) })}</span>}
+            {e.undelivered > 0 && (
+                <a className="text-link block" href="#undelivered">
+                    {t('interfaces.undelivered', { count: e.undelivered })}
+                </a>
+            )}
+        </div>
+    );
+}
+
+const blank = {
+    name: '',
+    bridge: '',
+    senderApp: '',
+    senderFacility: '',
+    enabled: true,
+    host: '',
+    port: '',
+    allowFrom: '',
+    outEnabled: false,
+    outKind: 'mllp',
+    outHost: '',
+    outPort: '',
+    outFolder: '',
+    outScope: 'ordered',
+    codeMap: [],
+    active: true,
+};
 
 function EndpointDrawer({ endpoint, onClose, onSaved }) {
     const notify = useToast();
@@ -236,6 +361,12 @@ function EndpointDrawer({ endpoint, onClose, onSaved }) {
                       host: endpoint.ordersIn?.host ?? '',
                       port: endpoint.ordersIn?.port ? String(endpoint.ordersIn.port) : '',
                       allowFrom: (endpoint.ordersIn?.allowFrom ?? []).join(', '),
+                      outEnabled: Boolean(endpoint.resultsOut?.enabled),
+                      outKind: endpoint.resultsOut?.kind ?? 'mllp',
+                      outHost: endpoint.resultsOut?.host ?? '',
+                      outPort: endpoint.resultsOut?.port ? String(endpoint.resultsOut.port) : '',
+                      outFolder: endpoint.resultsOut?.folder ?? '',
+                      outScope: endpoint.resultsOut?.scope ?? 'ordered',
                       codeMap: (endpoint.codeMap ?? []).map((c) => ({ ...c })),
                       active: endpoint.active,
                   }
@@ -262,6 +393,14 @@ function EndpointDrawer({ endpoint, onClose, onSaved }) {
                     .split(/[\s,]+/)
                     .map((x) => x.trim())
                     .filter(Boolean),
+            },
+            resultsOut: {
+                enabled: form.outEnabled,
+                kind: form.outKind,
+                host: form.outHost.trim(),
+                ...(form.outPort ? { port: Number(form.outPort) } : {}),
+                folder: form.outFolder.trim(),
+                scope: form.outScope,
             },
             codeMap: form.codeMap.filter((r) => r.code.trim() || r.panel).map((r) => ({ code: r.code.trim(), panel: r.panel })),
             active: form.active,
@@ -352,6 +491,60 @@ function EndpointDrawer({ endpoint, onClose, onSaved }) {
                                 {t('interfaces.allowFromHelp')}
                             </span>
                         </div>
+                    </>
+                )}
+
+                <label className="check-line">
+                    <input type="checkbox" checked={form.outEnabled} onChange={set('outEnabled')} />
+                    <span>
+                        <strong>{t('interfaces.enableResultsOut')}</strong>
+                    </span>
+                </label>
+                {form.outEnabled && (
+                    <>
+                        <p className="muted small">{t('interfaces.outNote')}</p>
+                        <div className="field-grid">
+                            <div className="field">
+                                <label htmlFor="e-out-kind">{t('interfaces.outKind')}</label>
+                                <select id="e-out-kind" className="select" value={form.outKind} onChange={set('outKind')}>
+                                    <option value="mllp">{t('interfaces.outKind.mllp')}</option>
+                                    <option value="file">{t('interfaces.outKind.file')}</option>
+                                </select>
+                            </div>
+                            <div className="field">
+                                <label htmlFor="e-out-scope">{t('interfaces.outScope')}</label>
+                                <select id="e-out-scope" className="select" value={form.outScope} onChange={set('outScope')} aria-describedby="e-out-scope-help">
+                                    <option value="ordered">{t('interfaces.scopeOrdered')}</option>
+                                    <option value="all">{t('interfaces.scopeAll')}</option>
+                                </select>
+                            </div>
+                        </div>
+                        <span id="e-out-scope-help" className="muted small">
+                            {t('interfaces.outScopeHelp')}
+                        </span>
+                        {form.outKind === 'mllp' ? (
+                            <div className="field-grid">
+                                <div className="field">
+                                    <label htmlFor="e-out-host">{t('interfaces.outHost')}</label>
+                                    <input id="e-out-host" className="input mono" value={form.outHost} onChange={set('outHost')} maxLength={255} aria-describedby="e-out-host-help" required />
+                                    <span id="e-out-host-help" className="muted small">
+                                        {t('interfaces.outHostHelp')}
+                                    </span>
+                                </div>
+                                <div className="field">
+                                    <label htmlFor="e-out-port">{t('interfaces.outPort')}</label>
+                                    <input id="e-out-port" className="input mono" type="number" min={1} max={65535} value={form.outPort} onChange={set('outPort')} required />
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="field">
+                                <label htmlFor="e-out-folder">{t('interfaces.outFolder')}</label>
+                                <input id="e-out-folder" className="input mono" value={form.outFolder} onChange={set('outFolder')} maxLength={330} placeholder="his/results" aria-describedby="e-out-folder-help" required />
+                                <span id="e-out-folder-help" className="muted small">
+                                    {t('interfaces.outFolderHelp')}
+                                </span>
+                            </div>
+                        )}
                     </>
                 )}
 

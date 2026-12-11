@@ -47,14 +47,18 @@ const number = (value: string | undefined, fallback: number, min: number) => {
 export interface Settings {
     pollSeconds: number;
     retentionDays: number;
+    // Where results for EMRs are written as files; empty: <data folder>/export.
+    exportDir: string;
 }
 
 // POLL_SECONDS: how often the bridge checks in (heartbeat, configuration).
 // RETENTION_DAYS: how long delivered messages keep their text on this computer.
+// SCOPEX_EXPORT_DIR: the folder EMR interfaces that take files write under.
 export function settings(env = process.env): Settings {
     return {
         pollSeconds: number(env.POLL_SECONDS, 10, 2),
         retentionDays: number(env.RETENTION_DAYS, 7, 1),
+        exportDir: env.SCOPEX_EXPORT_DIR?.trim() ?? '',
     };
 }
 

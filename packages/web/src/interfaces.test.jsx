@@ -32,6 +32,10 @@ vi.mock('./lib/api', async (importOriginal) => {
         fetchInstruments: vi.fn(),
         reprocessMessage: vi.fn(),
         setAsideMessage: vi.fn(),
+        fetchDeliveries: vi.fn(),
+        resendDelivery: vi.fn(),
+        stopDelivery: vi.fn(),
+        resendEndpoint: vi.fn(),
     });
     return { ...real, ...api };
 });
@@ -57,6 +61,24 @@ const emr = {
     codeMap: [{ code: 'FBC', panel: 'CBC' }],
     connection: { state: 'connected', detail: '' },
     problems: 1,
+    resultsOut: { enabled: true, kind: 'mllp', host: '10.1.2.3', port: 6672, folder: '', scope: 'ordered' },
+    undelivered: 1,
+    waiting: 2,
+    oldestWaitingAt: '2026-12-11T09:00:00Z',
+};
+const refused = {
+    _id: 'd1',
+    endpoint: 'e1',
+    endpointName: 'General Hospital EMR',
+    accession: '261211-0007',
+    panel: 'CBC',
+    version: 2,
+    status: 'rejected',
+    reason: 'refused',
+    ackCode: 'AE',
+    lastError: 'The EMR refused them',
+    queuedAt: '2026-12-11T10:00:00Z',
+    failedAt: '2026-12-11T10:01:00Z',
 };
 const waiting = {
     _id: 'm1',
@@ -78,6 +100,7 @@ beforeEach(() => {
     api.fetchEndpoints.mockResolvedValue([emr]);
     api.fetchMessages.mockResolvedValue({ messages: [waiting], more: false });
     api.fetchInstruments.mockResolvedValue([]);
+    api.fetchDeliveries.mockResolvedValue([refused]);
 });
 
 describe('EMR interfaces page', () => {
@@ -122,9 +145,54 @@ describe('EMR interfaces page', () => {
                 senderApp: 'CITY',
                 senderFacility: '',
                 ordersIn: { enabled: true, host: '', port: 6662, allowFrom: ['10.0.0.5', '10.0.0.6'] },
+                resultsOut: { enabled: false, kind: 'mllp', host: '', folder: '', scope: 'ordered' },
                 codeMap: [{ code: 'HEM1', panel: 'CBC' }],
                 active: true,
             }),
+        );
+    });
+
+    test('results out: where they go, what waits, and what didn’t arrive', async () => {
+        as('technician');
+        renderAt('/interfaces');
+        const row = (await screen.findByText('General Hospital EMR', { selector: 'strong' })).closest('tr');
+        expect(within(row).getByText('10.1.2.3:6672')).toBeInTheDocument();
+        expect(within(row).getByText(/^2 waiting since/)).toBeInTheDocument();
+        expect(within(row).getByRole('link', { name: '1 didn’t arrive' })).toHaveAttribute('href', '#undelivered');
+        const failed = (await screen.findByText('The EMR refused them')).closest('tr');
+        expect(within(failed).getByText('Refused')).toBeInTheDocument();
+        expect(within(failed).getByRole('link', { name: '261211-0007' })).toHaveAttribute('href', '/orders/261211-0007');
+        expect(within(failed).queryByRole('button', { name: 'Send again' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Send all again' })).toBeNull();
+    });
+
+    test('admins send results again, one or all', async () => {
+        as('admin');
+        api.resendDelivery.mockResolvedValue({ ...refused, status: 'pending' });
+        api.resendEndpoint.mockResolvedValue({ queued: 3 });
+        renderAt('/interfaces');
+        const failed = (await screen.findByText('The EMR refused them')).closest('tr');
+        fireEvent.click(within(failed).getByRole('button', { name: 'Send again' }));
+        await waitFor(() => expect(api.resendDelivery).toHaveBeenCalledWith('d1'));
+        expect(await screen.findByText('Queued to send again.')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Send all again' }));
+        await waitFor(() => expect(api.resendEndpoint).toHaveBeenCalledWith('e1'));
+        expect(await screen.findByText('3 queued to send again.')).toBeInTheDocument();
+    });
+
+    test('admins set an interface to write results to a folder', async () => {
+        as('admin');
+        api.updateEndpoint.mockResolvedValue(emr);
+        renderAt('/interfaces');
+        const row = (await screen.findByText('General Hospital EMR', { selector: 'strong' })).closest('tr');
+        fireEvent.click(within(row).getByRole('button', { name: 'Edit' }));
+        await screen.findByRole('option', { name: 'Ward PC' });
+        fireEvent.change(screen.getByLabelText('Send by'), { target: { value: 'file' } });
+        fireEvent.change(screen.getByLabelText('Folder'), { target: { value: 'his/results' } });
+        fireEvent.change(screen.getByLabelText('Which results'), { target: { value: 'all' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() =>
+            expect(api.updateEndpoint).toHaveBeenCalledWith('e1', expect.objectContaining({ resultsOut: { enabled: true, kind: 'file', host: '10.1.2.3', port: 6672, folder: 'his/results', scope: 'all' } })),
         );
     });
 
@@ -161,6 +229,19 @@ describe('EMR messages in the message log', () => {
         fireEvent.change(screen.getByLabelText('Why (for example, ordered by hand)'), { target: { value: 'Ordered by hand' } });
         fireEvent.click(setAside);
         await waitFor(() => expect(api.setAsideMessage).toHaveBeenCalledWith('m1', 'Ordered by hand'));
+    });
+
+    test('the log shows results sent to EMRs', async () => {
+        as('technician');
+        api.fetchMessages.mockResolvedValue({
+            messages: [{ _id: 'o1', direction: 'out', channel: 'mllp', endpoint: 'e1', endpointName: 'General Hospital EMR', status: 'acknowledged', specimenIds: ['PL-30'], accessions: ['261211-0007'], createdAt: '2026-12-11T10:15:00Z' }],
+            more: false,
+        });
+        renderAt('/messages');
+        fireEvent.change(await screen.findByLabelText('Direction'), { target: { value: 'out' } });
+        await waitFor(() => expect(api.fetchMessages).toHaveBeenLastCalledWith({ direction: 'out' }));
+        expect((await screen.findAllByText('Acknowledged')).some((el) => el.closest('tr'))).toBe(true);
+        expect(screen.getByRole('option', { name: 'Refused' })).toBeInTheDocument();
     });
 
     test('the log can show EMR orders only', async () => {

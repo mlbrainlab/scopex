@@ -27,8 +27,15 @@ export default function Layout() {
     const canVerify = isAdmin || session?.user.role === 'verifier';
     const location = useLocation();
     const waiting = useUnmatchedCount(location.pathname);
-    const waitingTotal = waiting.open + waiting.emrOrders;
-    const waitingText = [waiting.open > 0 && t('nav.unmatchedCount', { count: waiting.open }), waiting.emrOrders > 0 && t('nav.emrOrdersCount', { count: waiting.emrOrders })].filter(Boolean).join('; ');
+    const undelivered = waiting.undelivered ?? 0;
+    const waitingTotal = waiting.open + waiting.emrOrders + undelivered;
+    const waitingText = [
+        waiting.open > 0 && t('nav.unmatchedCount', { count: waiting.open }),
+        waiting.emrOrders > 0 && t('nav.emrOrdersCount', { count: waiting.emrOrders }),
+        undelivered > 0 && t('nav.undeliveredCount', { count: undelivered }),
+    ]
+        .filter(Boolean)
+        .join('; ');
 
     return (
         <div className="shell">
@@ -99,7 +106,7 @@ const ADMIN_LINKS = [
 // How many analyzer results wait to be matched, and EMR orders that couldn't
 // be placed, checked on each page change and when a page changes them.
 function useUnmatchedCount(pathname) {
-    const [count, setCount] = useState({ open: 0, emrOrders: 0 });
+    const [count, setCount] = useState({ open: 0, emrOrders: 0, undelivered: 0 });
     useEffect(() => {
         let live = true;
         const load = () => fetchUnmatchedCount().then((n) => live && setCount(n), () => {});

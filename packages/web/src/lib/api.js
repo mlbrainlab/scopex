@@ -181,11 +181,16 @@ export const setAsideMessage = (id, note) => http.post(`/messages/${encodeURICom
 export const fetchEndpoints = () => http.get('/endpoints').then((r) => r.data);
 export const createEndpoint = (body) => http.post('/endpoints', body).then((r) => r.data);
 export const updateEndpoint = (id, body) => http.put(`/endpoints/${encodeURIComponent(id)}`, body).then((r) => r.data);
+export const resendEndpoint = (id) => http.post(`/endpoints/${encodeURIComponent(id)}/resend`).then((r) => r.data);
+export const fetchDeliveries = (params = {}) => http.get('/deliveries', { params }).then((r) => r.data);
+export const resendDelivery = (id) => http.post(`/deliveries/${encodeURIComponent(id)}/resend`).then((r) => r.data);
+export const stopDelivery = (id) => http.post(`/deliveries/${encodeURIComponent(id)}/cancel`).then((r) => r.data);
+export const sendOrderResults = (accession) => http.post(`/orders/${encodeURIComponent(accession)}/send-results`).then((r) => r.data);
 export const fetchMessageRaw = (id) => http.get(`/messages/${encodeURIComponent(id)}/raw`).then((r) => r.data.raw);
 
 export const fetchUnmatched = (status = 'open') => http.get('/unmatched', { params: { status } }).then((r) => r.data);
 // Results waiting to be matched, and EMR orders that couldn't be placed.
-export const fetchUnmatchedCount = () => http.get('/unmatched/count').then((r) => ({ open: r.data.open ?? 0, emrOrders: r.data.emrOrders ?? 0 }));
+export const fetchUnmatchedCount = () => http.get('/unmatched/count').then((r) => ({ open: r.data.open ?? 0, emrOrders: r.data.emrOrders ?? 0, undelivered: r.data.undelivered ?? 0 }));
 const unmatchedAction = (id, action, body = {}) => http.post(`/unmatched/${encodeURIComponent(id)}/${action}`, body).then((r) => r.data);
 export const reprocessUnmatched = (id) => unmatchedAction(id, 'reprocess');
 export const assignUnmatched = (id, accession) => unmatchedAction(id, 'assign', { accession });

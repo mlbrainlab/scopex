@@ -3,6 +3,9 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import Order, { ORDER_STATUSES } from '../models/Order.js';
 import Endpoint from '../models/Endpoint.ts';
+import Delivery from '../models/Delivery.ts';
+import { deliveryViews } from './deliveries.ts';
+import { sendOrderResults } from '../emr/deliveries.ts';
 import Patient from '../models/Patient.js';
 import Specimen from '../models/Specimen.js';
 import Report, { releasedVersion } from '../models/Report.js';
@@ -68,6 +71,8 @@ export async function orderDetail(accession) {
         const endpoint = await Endpoint.findById(order.endpoint, { name: 1 }).lean();
         detail.emr = { name: endpoint?.name ?? '', placerTests: order.placerTests ?? [] };
     }
+    // Results sent to EMR interfaces, newest first.
+    detail.deliveries = await deliveryViews(await Delivery.find({ order: order._id }).sort({ queuedAt: -1 }).limit(100).lean());
     return detail;
 }
 
@@ -212,6 +217,18 @@ export function ordersRouter() {
         await auditReq(req, { action: 'report.print', entity: 'order', entityId: order.accession });
         res.status(204).end();
     });
+
+    // Sends the order's released results to the EMR interfaces they go to
+    // (again): the latest released version of each test.
+    router.post(
+        '/:accession/send-results',
+        requireRole('admin'),
+        handle(async (req, res) => {
+            const queued = await sendOrderResults(req.params.accession, actorOf(req));
+            await auditReq(req, { action: 'order.results_sent', entity: 'order', entityId: req.params.accession, details: { queued } });
+            res.json({ queued });
+        }),
+    );
 
     router.post('/:accession/cancel', requireRole(...ROLES), validate(cancelSchema), async (req, res) => {
         const order = await Order.findOne({ accession: req.params.accession });

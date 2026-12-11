@@ -15,7 +15,11 @@ import { MESSAGE_OUTCOMES } from '@scopex/shared/bridge/contract';
 // failed can be imported again after the cause is fixed. From an analyzer,
 // every message is recorded when it arrives: the analyzer was already
 // answered, so whatever couldn't be matched waits as an unmatched result.
-export const MESSAGE_STATUSES = ['imported', 'received', ...MESSAGE_OUTCOMES, 'resolved'] as const;
+//
+// Outgoing (direction out): results Scopex sent an EMR (ORU^R01), with what
+// became of them: queued, acknowledged (AA, or the file written), rejected
+// (AE, AR), failed (never answered), superseded (a newer version went instead).
+export const MESSAGE_STATUSES = ['imported', 'received', ...MESSAGE_OUTCOMES, 'resolved', 'queued', 'acknowledged', 'rejected', 'failed', 'superseded'] as const;
 
 const MessageSchema = new mongoose.Schema(
     {

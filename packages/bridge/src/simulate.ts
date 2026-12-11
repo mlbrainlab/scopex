@@ -1,7 +1,7 @@
 import { parseArgs } from 'node:util';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { astmOrdersIn, fakePrinter, ormMessage, labelCount, astmQuery, astmResults, astmTo, astmWhenConnected, bloodCount, oruMessage, sendTo, sendWhenConnected } from './simulator.ts';
+import { astmOrdersIn, fakeEmr, fakePrinter, ormMessage, labelCount, astmQuery, astmResults, astmTo, astmWhenConnected, bloodCount, oruMessage, sendTo, sendWhenConnected } from './simulator.ts';
 
 // npm run simulate -- --connect localhost:5100 --sample 261211000101
 // npm run simulate -- --listen 6000 --sample 261211000101 --repeat
@@ -9,6 +9,7 @@ import { astmOrdersIn, fakePrinter, ormMessage, labelCount, astmQuery, astmResul
 // npm run simulate -- --astm --query --connect localhost:5101 --sample 261211000101
 // npm run simulate -- --printer 9100 --out ./printed
 // npm run simulate -- --emr --connect localhost:6661 --mrn SIM-1 --test CBC --test BIOCHEM [--cancel] [--urgent]
+// npm run simulate -- --emr --listen 6662 [--refuse]
 //
 // Sends a synthetic blood count for each sample ID, as an analyzer would:
 // HL7 over MLLP, or ASTM with --astm. --connect: to a bridge listening for
@@ -20,7 +21,9 @@ import { astmOrdersIn, fakePrinter, ormMessage, labelCount, astmQuery, astmResul
 // port instead: each job's ZPL is saved in --out (default ./printed).
 // --emr acts as a hospital EMR instead: it sends one order (ORM^O01) for a
 // synthetic patient with the given tests, each with its own placer number
-// (--placer prefix, default the MRN); --cancel cancels them instead.
+// (--placer prefix, default the MRN); --cancel cancels them instead. With
+// --listen it takes results instead (ORU^R01, from a bridge's results out):
+// it prints the order and test of each and answers AA, or AE with --refuse.
 
 const { values } = parseArgs({
     options: {
@@ -41,12 +44,31 @@ const { values } = parseArgs({
         placer: { type: 'string' },
         cancel: { type: 'boolean', default: false },
         urgent: { type: 'boolean', default: false },
+        refuse: { type: 'boolean', default: false },
     },
 });
+
+if (values.emr && values.listen) {
+    await fakeEmr(
+        Number(values.listen),
+        (hl7) => {
+            const lines = hl7.split('\r');
+            // MSH-1 is the separator itself, so MSH's fields sit one place earlier.
+            const field = (seg: string, n: number) => lines.find((l) => l.startsWith(`${seg}|`))?.split('|')[seg === 'MSH' ? n - 1 : n] ?? '';
+            const results = lines.filter((l) => l.startsWith('OBX|')).length;
+            // No patient details on the screen: the control ID, placer number, test and count.
+            console.log(`${field('MSH', 9)} ${field('MSH', 10)}: placer ${field('OBR', 2) || '(none)'}, test ${field('OBR', 4).split('^')[0]}, ${results} result(s), status ${field('OBR', 25)} → ${values.refuse ? 'AE' : 'AA'}`);
+        },
+        { answer: () => (values.refuse ? 'AE' : 'AA'), host: values.host },
+    );
+    console.log(`EMR taking results on port ${values.listen}${values.refuse ? ' (refusing them)' : ''}`);
+    await new Promise(() => {});
+}
 
 if (values.emr) {
     if (!values.connect || !values.test.length) {
         console.log('Usage: simulate --emr --connect host:port --mrn <id> --test <code> [--test …] [--placer <prefix>] [--cancel] [--urgent]');
+        console.log('       simulate --emr --listen <port> [--refuse]');
         process.exit(1);
     }
     const [h = 'localhost', p = '6661'] = values.connect.includes(':') ? values.connect.split(':') : ['localhost', values.connect];
