@@ -599,11 +599,14 @@ describe('host query', () => {
         });
     });
 
-    test('only ASTM analyzers ask; the config carries the analyzer’s codes', async () => {
-        const bad = await agents.admin.post('/api/v1/instruments').send({ name: 'HL7 asks', bridge: bridge.id, driver: 'hl7', hostQuery: true, transport: { kind: 'tcp-server', port: 5999 } });
-        expect(bad.status).toBe(400);
+    test('ASTM and HL7 analyzers ask; the config carries the analyzer’s codes', async () => {
+        const hl7 = await agents.admin.post('/api/v1/instruments').send({ name: 'HL7 asks', bridge: bridge.id, driver: 'hl7', hostQuery: true, transport: { kind: 'tcp-server', port: 5999 } });
+        expect(hl7.status).toBe(201);
         const config = await signed(bridge, 'GET', '/api/v1/bridge/config');
         expect(config.body.instruments.find((i) => i.id === analyzer._id)).toMatchObject({ hostQuery: true, orderCodes: { CBC: ['FULLCBC'] } });
+        expect(config.body.instruments.find((i) => i.id === hl7.body._id)).toMatchObject({ driver: 'hl7', hostQuery: true });
+        // Not left running: later tests count this bridge's instruments.
+        expect((await agents.admin.put(`/api/v1/instruments/${hl7.body._id}`).send({ name: 'HL7 asks', bridge: bridge.id, driver: 'hl7', hostQuery: true, active: false, transport: { kind: 'tcp-server', port: 5999 } })).status).toBe(200);
     });
 
     test('the bridge’s order cache: open orders for its analyzers’ tests, only the fields needed', async () => {

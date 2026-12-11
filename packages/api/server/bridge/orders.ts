@@ -20,7 +20,7 @@ const TAKEN = ['collected', 'received'];
 
 type InstrumentDoc = { _id: Types.ObjectId; codeMap?: { code?: string | null; panel?: string | null; analyte?: string | null }[] | null };
 
-const hostQueryInstruments = (bridgeId: Types.ObjectId) => Instrument.find({ bridge: bridgeId, driver: 'astm', hostQuery: true, active: true }, { codeMap: 1 }).lean();
+const hostQueryInstruments = (bridgeId: Types.ObjectId) => Instrument.find({ bridge: bridgeId, hostQuery: true, active: true }, { codeMap: 1 }).lean();
 
 // The catalogue tests an analyzer runs: those in its code map.
 export const mappedPanels = (instruments: InstrumentDoc[]) => new Set(instruments.flatMap((i) => (i.codeMap ?? []).map((e) => String(e.panel ?? '')).filter(Boolean)));
@@ -104,7 +104,7 @@ export async function ordersStamp(bridgeId: Types.ObjectId): Promise<string | un
 // A live query from one analyzer: its specimens by barcode, or by accession
 // (then each specimen of the order).
 export async function queryOrders(bridgeId: Types.ObjectId, instrumentId: string, ids: string[]): Promise<CachedOrder[]> {
-    const instrument = await Instrument.findOne({ _id: instrumentId, bridge: bridgeId, driver: 'astm', hostQuery: true, active: true }, { codeMap: 1 }).lean();
+    const instrument = await Instrument.findOne({ _id: instrumentId, bridge: bridgeId, hostQuery: true, active: true }, { codeMap: 1 }).lean();
     if (!instrument) throw new Problem(404, 'not_found', 'This instrument doesn’t use host query on this bridge');
     const panels = mappedPanels([instrument]);
     if (!panels.size) return [];

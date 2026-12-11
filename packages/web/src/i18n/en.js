@@ -797,7 +797,7 @@ export default {
     'instruments.parity.odd': 'Odd',
     'instruments.stopBits': 'Stop bits',
     'instruments.hostQuery': 'Answer host queries',
-    'instruments.hostQueryHelp': 'The analyzer asks which tests to run when it reads a tube’s barcode. Only tests in the analyzer codes below are asked for, using the codes mapped to the whole test (else the result codes). The bridge keeps a week of open orders for these tests to answer when Scopex can’t be reached.',
+    'instruments.hostQueryHelp': 'The analyzer asks which tests to run when it reads a tube’s barcode (ASTM Q records, or HL7 QBP^Q11). Only tests in the analyzer codes below are asked for, using the codes mapped to the whole test (else the result codes). The bridge keeps a week of open orders for these tests to answer when Scopex can’t be reached.',
     'instruments.host': 'Analyzer address',
     'instruments.listenHost': 'Listen on address',
     'instruments.allAddresses': 'All addresses',

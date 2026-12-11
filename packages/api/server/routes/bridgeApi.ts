@@ -45,7 +45,7 @@ export async function bridgeConfig(bridge: { _id: Types.ObjectId; name: string }
                 : t?.kind === 'tcp-client'
                   ? { kind: 'tcp-client', host: t.host ?? '', port: Number(t.port) }
                   : { kind: 'tcp-server', host: t?.host ?? '', port: Number(t?.port) };
-        const hostQuery = i.driver === 'astm' && Boolean(i.hostQuery);
+        const hostQuery = Boolean(i.hostQuery);
         return {
             id: String(i._id),
             name: i.name,

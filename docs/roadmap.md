@@ -86,7 +86,7 @@ Lab bridge (Node service) ──────────────┘   push: 
     - Label content never goes to an outside renderer. The printer's built-in font prints Latin text; names in other scripts (Arabic, for example) need a downloaded font, which is not in Phase 4. The MRN and barcode digits always print.
     - Print jobs go only to a bridge that says it can print, so an older bridge doesn't hold them.
   - **Version skew.** The bridge reads its instruments one by one; an instrument a bridge doesn't understand is reported as unsupported, and the rest keep running.
-  - **HL7 analyzer host queries** (IHE LAW QBP^Q11) come in Phase 5 with the order messages.
+  - **HL7 analyzer host query (Phase 5c).** QBP^Q11 is looked up as ASTM queries are (live, else the bridge's copy), answered RSP^K11 (QAK OK or NF), then the work is sent as OML^O33 in the analyzer's codes, as IHE LAW describes. Queries and the analyzer's ORL^O34 answers are never queued as results. Analyzers that expect the work inside the response, or use QRY^Q02, need an instrument profile first.
 - **EMR interface (Phase 5).**
   - **Orders in (5a).** An **EMR interface** (`Endpoint`) belongs to a bridge, which listens for the EMR's ORM^O01 and OML^O21 over MLLP. As with analyzers, the EMR gets AA only after the bridge's queue write, so Scopex can never refuse a message afterwards: every message is recorded, and one that couldn't be used waits for someone (counted in the menu badge beside unmatched results), to be processed again after the cause is fixed, or set aside with a note.
     - One Scopex order per message; each test is keyed by `(interface, placer order number)` (`Order.placerKeys`, unique, built at startup), so a test sent again is never ordered twice and a later message with new tests makes a new order. A placer number already on another patient or test is never trusted, and a cancel must name the order's patient. Messages are deduplicated by the same content key as other HL7.
@@ -112,7 +112,7 @@ Lab bridge (Node service) ──────────────┘   push: 
 | 2 Core LIS | 2a: catalogue, patients, orders, specimen barcodes and browser label printing. 2b: result entry, review → verify → release, corrections, printable patient report. 2c: two-factor sign-in, tamper-evident audit log | Done |
 | 3 Imports + monorepo | 3a: workspaces and TypeScript with a `shared` package. 3b: CSV/XLSX mapping wizard for results and bulk orders, PDF attachments. 3c: HL7 file import, historical records | Done |
 | 4 Bridge + analyzers | 4a: bridge service (also a Compose service), pairing and signed requests, HL7/MLLP analyzers, simulator, instruments, message log and unmatched results. 4b: ASTM over TCP and serial, host query. 4c: ZPL label printing through outbox jobs | Done |
-| 5 EMR interface | 5a: ORM/OML orders in through the bridge. 5b: ORU^R01 out with ACK, retry and dead-letter handling; file export; resend. 5c: HL7 analyzer host query (QBP^Q11). Later: SFTP export | In progress (5a, 5b done) |
+| 5 EMR interface | 5a: ORM/OML orders in through the bridge. 5b: ORU^R01 out with ACK, retry and dead-letter handling; file export; resend. 5c: HL7 analyzer host query (QBP^Q11). Later: SFTP export | Done |
 | 6 FHIR R4 | Patient, ServiceRequest, DiagnosticReport and Observation read and search; SMART backend auth | |
 | 7 Release readiness | Backup/restore docs, monitoring hooks, load test, validation toolkit, v1.0 release | |
 

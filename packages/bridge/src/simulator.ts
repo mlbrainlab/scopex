@@ -165,6 +165,63 @@ export async function sendWhenConnected(port: number, messages: string[], timeou
     }
 }
 
+// An HL7 host query (IHE LAW): which tests to run for this specimen.
+export function qbpMessage(sampleId: string, { id = `Q${Date.now()}`, sender = 'SIMULATOR^LAB' } = {}): string {
+    const [app, facility] = sender.split('^');
+    return [`MSH|^~\\&|${app}|${facility}|SCOPEX|LIS|${hl7Now()}||QBP^Q11^QBP_Q11|${id}|P|2.5.1`, `QPD|WOS^Work Order Step^IHE_LABTF|${id}|${sampleId}`, 'RCP|I||R'].join('\r');
+}
+
+// What the work order an analyzer got asks for: the specimen and the tests.
+export function workOrderOf(oml: string): { sampleId: string; tests: string[]; priority: string } {
+    const lines = oml.split('\r');
+    const field = (l: string, n: number) => l.split('|')[n] ?? '';
+    return {
+        sampleId: field(lines.find((l) => l.startsWith('SPM|')) ?? '', 2),
+        tests: lines.filter((l) => l.startsWith('OBR|')).map((l) => field(l, 4).split('^')[0]!),
+        priority: field(lines.find((l) => l.startsWith('TQ1|')) ?? '', 9),
+    };
+}
+
+// Asks over HL7: sends the query, then collects the answer (RSP^K11) and
+// any work orders (OML^O33) until none comes for a moment, answering each
+// work order with ORL^O34 as an analyzer does.
+export async function hl7Query(host: string, port: number, sampleId: string, { quietMs = 700, timeoutMs = 10_000 } = {}): Promise<{ status: string; orders: string[] }> {
+    const socket = net.connect({ host, port });
+    await new Promise<void>((resolve, reject) => {
+        socket.once('connect', resolve);
+        socket.once('error', reject);
+    });
+    const decoder = new MllpDecoder();
+    const got: string[] = [];
+    try {
+        return await new Promise((resolve) => {
+            let quiet: NodeJS.Timeout | undefined;
+            const finish = () => {
+                clearTimeout(quiet);
+                clearTimeout(overall);
+                const rsp = got.find((m) => m.includes('|RSP^K11'));
+                const qak = rsp?.split('\r').find((l) => l.startsWith('QAK|'));
+                resolve({ status: qak?.split('|')[2] ?? (rsp ? '?' : 'timeout'), orders: got.filter((m) => m.includes('|OML^O33')) });
+            };
+            const overall = setTimeout(finish, timeoutMs);
+            socket.on('data', (chunk: Buffer) => {
+                for (const text of decoder.push(chunk)) {
+                    got.push(text);
+                    if (text.includes('|OML^O33')) {
+                        const msh = parseMessage(text);
+                        socket.write(frameMllp(buildAck(msh, { code: 'AA', controlId: `ORL${Date.now()}` }).replace('|ACK^O33', '|ORL^O34^ORL_O34')));
+                    }
+                    clearTimeout(quiet);
+                    quiet = setTimeout(finish, quietMs);
+                }
+            });
+            socket.write(frameMllp(qbpMessage(sampleId)));
+        });
+    } finally {
+        socket.end();
+    }
+}
+
 // ---------- ASTM ----------
 
 // ASTM analyzers usually write powers of ten in ASCII.

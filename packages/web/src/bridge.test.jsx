@@ -194,9 +194,10 @@ test("an ASTM analyzer on a serial port, answering host queries", async () => {
   renderAt("/instruments");
   fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
   const dialog = await screen.findByRole("dialog");
+  // HL7 analyzers can ask too (QBP^Q11).
   expect(
-    within(dialog).queryByLabelText(/Answer host queries/),
-  ).not.toBeInTheDocument();
+    within(dialog).getByLabelText(/Answer host queries/),
+  ).toBeInTheDocument();
   fireEvent.change(within(dialog).getByLabelText("Protocol"), {
     target: { value: "astm" },
   });

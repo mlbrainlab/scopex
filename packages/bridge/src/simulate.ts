@@ -1,12 +1,13 @@
 import { parseArgs } from 'node:util';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { astmOrdersIn, fakeEmr, fakePrinter, ormMessage, labelCount, astmQuery, astmResults, astmTo, astmWhenConnected, bloodCount, oruMessage, sendTo, sendWhenConnected } from './simulator.ts';
+import { astmOrdersIn, fakeEmr, fakePrinter, hl7Query, workOrderOf, ormMessage, labelCount, astmQuery, astmResults, astmTo, astmWhenConnected, bloodCount, oruMessage, sendTo, sendWhenConnected } from './simulator.ts';
 
 // npm run simulate -- --connect localhost:5100 --sample 261211000101
 // npm run simulate -- --listen 6000 --sample 261211000101 --repeat
 // npm run simulate -- --astm --connect localhost:5101 --sample 261211000101
 // npm run simulate -- --astm --query --connect localhost:5101 --sample 261211000101
+// npm run simulate -- --query --connect localhost:5100 --sample 261211000101
 // npm run simulate -- --printer 9100 --out ./printed
 // npm run simulate -- --emr --connect localhost:6661 --mrn SIM-1 --test CBC --test BIOCHEM [--cancel] [--urgent]
 // npm run simulate -- --emr --listen 6662 [--refuse]
@@ -16,8 +17,8 @@ import { astmOrdersIn, fakeEmr, fakePrinter, ormMessage, labelCount, astmQuery, 
 // this analyzer (tcp-server). --listen: wait for a bridge that connects to
 // this analyzer (tcp-client). --qc sends a quality-control sample; --repeat
 // sends each message twice, as an analyzer does when it missed an
-// acknowledgement. --query (ASTM) asks which tests to run for the samples
-// instead, and prints the answer. --printer runs a label printer on that
+// acknowledgement. --query asks which tests to run for the samples instead
+// (ASTM Q records, or over HL7 a QBP^Q11), and prints the answer. --printer runs a label printer on that
 // port instead: each job's ZPL is saved in --out (default ./printed).
 // --emr acts as a hospital EMR instead: it sends one order (ORM^O01) for a
 // synthetic patient with the given tests, each with its own placer number
@@ -103,8 +104,18 @@ if (values.printer) {
 
 const qcId = `QC-${Date.now().toString().slice(-6)}`;
 const samples = [...values.sample, ...(values.qc ? [qcId] : [])];
-if (!samples.length || (!values.connect && !values.listen) || (values.query && !values.astm)) {
-    console.log('Usage: simulate [--astm [--query]] (--connect host:port | --listen port) --sample <barcode> [--sample …] [--qc] [--repeat]');
+if (values.query && !values.astm && values.connect && samples.length) {
+    const [h = 'localhost', p = '5100'] = values.connect.includes(':') ? values.connect.split(':') : ['localhost', values.connect];
+    for (const sampleId of samples) {
+        const { status, orders } = await hl7Query(h, Number(p), sampleId);
+        const work = orders.map(workOrderOf);
+        console.log(`${sampleId}: ${status}${work.length ? ` → ${work.map((w) => `${w.tests.join(', ')}${w.priority === 'S' ? ' (urgent)' : ''}`).join('; ')}` : ''}`);
+    }
+    process.exit(0);
+}
+
+if (!samples.length || (!values.connect && !values.listen) || (values.query && !values.astm && !values.connect)) {
+    console.log('Usage: simulate [--astm] [--query] (--connect host:port | --listen port) --sample <barcode> [--sample …] [--qc] [--repeat]');
     process.exit(1);
 }
 const [host = 'localhost', port = '5100'] = values.connect?.includes(':') ? values.connect.split(':') : ['localhost', values.connect ?? values.listen];
