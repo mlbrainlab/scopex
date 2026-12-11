@@ -78,7 +78,7 @@ describe('ASTM sessions', () => {
 
 describe('host query answers', () => {
     test('patient, tests in the analyzer’s codes, priority; Y for a tube without an order', () => {
-        const text = queryAnswer([{ id: '261211000101', order }, { id: 'UNKNOWN-1', order: null }], (p) => (p === 'CBC' ? ['HGB', 'WBC'] : [p]), new Date(Date.UTC(2026, 11, 11, 9, 30)));
+        const text = queryAnswer([{ id: '261211000101', order }, { id: 'UNKNOWN-1', order: null }], (p) => (p === 'CBC' ? ['HGB', 'WBC'] : [p]), new Date(2026, 11, 11, 9, 30));
         const { delimiters: d, records } = parseAstm(text);
         expect(records.map((r) => r.type).join('')).toBe('HPOPOL');
         expect(fieldOf(records[0]!, 5, d)).toBe('Scopex');

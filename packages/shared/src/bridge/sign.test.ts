@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { generateKeyPairSync } from 'node:crypto';
 import { HEADERS, checkSignature, readPublicKey, signRequest, signingString } from './sign.ts';
-import { pairRequest, pushRequest } from './contract.ts';
+import { instrumentConfig, pairRequest, pushRequest, transport } from './contract.ts';
 
 describe('signed requests', () => {
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');
@@ -29,6 +29,12 @@ describe('signed requests', () => {
         const message = { queueId: '0f8fad5b-d9cb-469f-a165-70867728950e', instrument: '0123456789abcdef01234567', protocol: 'hl7', receivedAt: new Date().toISOString(), raw: 'MSH' };
         expect(pushRequest.safeParse({ messages: [message] }).success).toBe(true);
         expect(pushRequest.safeParse({ messages: Array(51).fill(message) }).success).toBe(false);
-        expect(pushRequest.safeParse({ messages: [{ ...message, protocol: 'astm' }] }).success).toBe(false);
+        expect(pushRequest.safeParse({ messages: [{ ...message, protocol: 'astm' }] }).success).toBe(true);
+        expect(pushRequest.safeParse({ messages: [{ ...message, protocol: 'poct1a' }] }).success).toBe(false);
+        // Serial ports: sensible defaults; no line breaks in the device path.
+        const serial = instrumentConfig.parse({ id: '0123456789abcdef01234567', name: 'Chem', driver: 'astm', active: true, transport: { kind: 'serial', path: 'COM3' } });
+        expect(serial).toMatchObject({ hostQuery: false, orderCodes: {}, transport: { baudRate: 9600, dataBits: 8, parity: 'none', stopBits: 1 } });
+        expect(transport.safeParse({ kind: 'serial', path: '/dev/ttyS0\nX' }).success).toBe(false);
+        expect(transport.safeParse({ kind: 'serial', path: 'COM3', baudRate: 1234 }).success).toBe(false);
     });
 });

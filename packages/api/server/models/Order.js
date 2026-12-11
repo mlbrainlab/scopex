@@ -29,6 +29,8 @@ const OrderSchema = new mongoose.Schema(
 );
 
 // An order from another system is imported once.
+// Host query: has anything changed since the bridge's last fetch?
+OrderSchema.index({ updatedAt: -1 });
 OrderSchema.index({ source: 1, externalId: 1 }, { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } });
 
 // Defined once: tests and the dev server may import this module more than once.

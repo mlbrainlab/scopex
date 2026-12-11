@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import { MESSAGE_OUTCOMES } from '@scopex/shared/bridge/contract';
 
-// An HL7 message Scopex took in: from a result file, or from an analyzer
+// An HL7 or ASTM message Scopex took in: from a result file, or from an analyzer
 // through the lab bridge (and, in Phase 5, from an EMR over MLLP). The raw
 // text is patient data: it is never logged, and only admins can open it.
 //
@@ -21,6 +21,7 @@ const MessageSchema = new mongoose.Schema(
     {
         direction: { type: String, enum: ['in', 'out'], required: true },
         channel: { type: String, enum: ['file', 'mllp', 'instrument'], required: true },
+        protocol: { type: String, enum: ['hl7', 'astm'], default: 'hl7' },
         sender: { type: String, default: '' },
         controlId: { type: String, default: '' },
         sentAt: { type: String, default: '' },

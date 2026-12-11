@@ -16,8 +16,10 @@ import { handle, Problem } from '../problem.ts';
 const instrumentSchema = z.object({
     name: z.string().trim().min(1).max(80),
     bridge: z.string().refine((id) => mongoose.isValidObjectId(id), 'Choose a bridge'),
-    driver: z.enum(['hl7']),
+    driver: z.enum(['hl7', 'astm']),
     transport,
+    // ASTM analyzers only: answer the analyzer's questions about which tests to run.
+    hostQuery: z.boolean().default(false),
     resultMode: z.enum(['draft', 'review']).default('draft'),
     qcPrefixes: z.array(z.string().trim().min(1).max(20)).max(20).default([]),
     // An analyte code maps to one result; a code with no analyte maps a test
@@ -52,6 +54,11 @@ async function check(body: InstrumentInput, selfId?: unknown) {
         if (entry.analyte && !panel.analytes.some((a) => a.key === entry.analyte)) {
             throw new Problem(400, 'unknown_analyte', `${entry.code}: ${entry.panel} has no result ${entry.analyte}`, { row: i });
         }
+    }
+    if (body.hostQuery && body.driver !== 'astm') throw new Problem(400, 'host_query_astm', 'Host query is for ASTM analyzers');
+    if (body.transport.kind === 'serial') {
+        const clash = await Instrument.findOne({ bridge: body.bridge, 'transport.kind': 'serial', 'transport.path': body.transport.path, _id: { $ne: selfId } }).lean();
+        if (clash) throw new Problem(409, 'port_in_use', `${clash.name} already uses ${body.transport.path} on this bridge`);
     }
     if (body.transport.kind === 'tcp-server') {
         const clash = await Instrument.findOne({ bridge: body.bridge, 'transport.kind': 'tcp-server', 'transport.port': body.transport.port, _id: { $ne: selfId } }).lean();

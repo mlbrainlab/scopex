@@ -484,6 +484,171 @@ describe('message log', () => {
     });
 });
 
+// ---------- ASTM analyzers ----------
+
+// An ASTM E1394 result message. results: [code, value, unit, status].
+function astm(sampleId, results, { sent = '20261211093000', patient = 'P|1', action = 'N', test = 'CBC' } = {}) {
+    return [
+        `H|\\^&|||HEMA-ASTM^1.0|||||||P|LIS2-A2|${sent}`,
+        patient,
+        `O|1|${sampleId}||^^^${test}|R||||||${action}`,
+        ...results.map(([code, value, unit, status = 'F'], i) => `R|${i + 1}|^^^${code}|${value}|${unit}||||${status}`),
+        'L|1|N',
+    ].join('\r');
+}
+const CBC_ASTM = [
+    ['718-7', '13.4', 'g/dL'],
+    ['789-8', '4.6', '10*12/L'],
+    ['4544-3', '41', '%'],
+    ['787-2', '89', 'fL'],
+    ['785-6', '29', 'pg'],
+    ['786-4', '33', 'g/dL'],
+];
+const pushAstm = (bridge, instrument, raw, queueId = randomUUID()) =>
+    signed(bridge, 'POST', '/api/v1/bridge/messages', { messages: [{ queueId, instrument: instrument._id, protocol: 'astm', receivedAt: new Date().toISOString(), raw }] });
+
+describe('ASTM analyzers', () => {
+    let bridge, chem;
+    beforeAll(async () => {
+        bridge = await pairBridge('ASTM');
+        chem = await addInstrument(bridge, { driver: 'astm' });
+    });
+
+    test('results land as a draft; ASCII powers of ten match the catalogue’s unit', async () => {
+        const order = await receivedOrder();
+        const res = await pushAstm(bridge, chem, astm(barcodeOf(order), CBC_ASTM));
+        expect(res.body.outcomes[0]).toMatchObject({ status: 'matched' });
+        const r = await report(order);
+        expect(r.status).toBe('draft');
+        expect(r.versions.at(-1).values.find((v) => v.key === 'Red blood cells').value).toBe('4.6');
+        const message = await Message.findOne({ queueId: res.body.outcomes[0].queueId }).lean();
+        expect(message).toMatchObject({ protocol: 'astm', type: 'ASTM', sender: 'HEMA-ASTM', specimenIds: [barcodeOf(order)], counts: { results: 6, matched: 6 } });
+
+        const detail = await agents.technician.get(`/api/v1/messages/${message._id}`);
+        expect(detail.body.summary.parts[0]).toMatchObject({ specimenIds: [barcodeOf(order)], test: 'CBC' });
+        expect(detail.body.summary.parts[0].results[1]).toMatchObject({ code: '789-8', value: '4.6', unit: '10*12/L', status: 'F' });
+    });
+
+    test('the same records sent again with a new header time are a duplicate', async () => {
+        const order = await receivedOrder();
+        const first = await pushAstm(bridge, chem, astm(barcodeOf(order), CBC_ASTM, { sent: '20261211100000' }));
+        expect(first.body.outcomes[0].status).toBe('matched');
+        const again = await pushAstm(bridge, chem, astm(barcodeOf(order), CBC_ASTM, { sent: '20261211100105' }));
+        expect(again.body.outcomes[0].status).toBe('duplicate');
+    });
+
+    test('QC by action code Q is never matched; preliminary results stay drafts; X is no result', async () => {
+        const qc = await pushAstm(bridge, chem, astm('LOW-CONTROL-7', CBC_ASTM, { action: 'Q' }));
+        expect(qc.body.outcomes[0].status).toBe('qc');
+        expect(await UnmatchedResult.countDocuments({ specimenId: 'LOW-CONTROL-7' })).toBe(0);
+
+        const review = await addInstrument(bridge, { driver: 'astm', resultMode: 'review' });
+        const order = await receivedOrder();
+        const rows = CBC_ASTM.map(([c, v, u], i) => [c, v, u, i === 0 ? 'P' : 'F']);
+        expect((await pushAstm(bridge, review, astm(barcodeOf(order), [...rows, ['777-3', '', '10*9/L', 'X']]))).body.outcomes[0].status).toBe('matched');
+        expect((await report(order)).status).toBe('draft');
+    });
+
+    test('a patient record that names someone else sends the results to unmatched', async () => {
+        const order = await receivedOrder();
+        const res = await pushAstm(bridge, chem, astm(barcodeOf(order), CBC_ASTM, { patient: 'P|1|OTHER-MRN|||Someone^Else||19700101|M' }));
+        expect(res.body.outcomes[0].status).toBe('unmatched');
+        expect((await report(order))?.versions?.length ?? 0).toBe(0);
+    });
+
+    test('an unreadable ASTM message is recorded as an error', async () => {
+        const res = await pushAstm(bridge, chem, 'not astm at all');
+        expect(res.body.outcomes[0]).toMatchObject({ status: 'error', code: 'no_header' });
+    });
+
+    test('serial ports: set up per bridge, one instrument per port', async () => {
+        const serial = { kind: 'serial', path: '/dev/ttyUSB7', baudRate: 9600, dataBits: 7, parity: 'even', stopBits: 1 };
+        const one = await addInstrument(bridge, { driver: 'astm', transport: serial });
+        expect(one.transport).toMatchObject(serial);
+        const clash = await agents.admin.post('/api/v1/instruments').send({ name: 'Second', bridge: bridge.id, driver: 'astm', transport: serial });
+        expect(clash.status).toBe(409);
+        const config = await signed(bridge, 'GET', '/api/v1/bridge/config');
+        expect(config.body.instruments.find((i) => i.id === one._id).transport).toEqual(serial);
+    });
+});
+
+describe('host query', () => {
+    let bridge, other, analyzer;
+    beforeAll(async () => {
+        bridge = await pairBridge('Host query');
+        other = await pairBridge('Another lab');
+        await addInstrument(other, { driver: 'astm' });
+        analyzer = await addInstrument(bridge, {
+            driver: 'astm',
+            hostQuery: true,
+            codeMap: [
+                { code: 'HGB', panel: 'CBC', analyte: 'Hemoglobin' },
+                { code: 'WBC', panel: 'CBC', analyte: 'White blood cells' },
+                { code: 'FULLCBC', panel: 'CBC' },
+            ],
+        });
+    });
+
+    test('only ASTM analyzers ask; the config carries the analyzer’s codes', async () => {
+        const bad = await agents.admin.post('/api/v1/instruments').send({ name: 'HL7 asks', bridge: bridge.id, driver: 'hl7', hostQuery: true, transport: { kind: 'tcp-server', port: 5999 } });
+        expect(bad.status).toBe(400);
+        const config = await signed(bridge, 'GET', '/api/v1/bridge/config');
+        expect(config.body.instruments.find((i) => i.id === analyzer._id)).toMatchObject({ hostQuery: true, orderCodes: { CBC: ['FULLCBC'] } });
+    });
+
+    test('the bridge’s order cache: open orders for its analyzers’ tests, only the fields needed', async () => {
+        const poll = (b) => signed(b, 'POST', '/api/v1/bridge/poll', { version: 'test', queue: { pending: 0, oldestPendingAt: null }, instruments: [] });
+        expect((await poll(other)).body.ordersStamp).toBeUndefined();
+        const before = (await poll(bridge)).body.ordersStamp;
+        expect(before).toMatch(/^[0-9a-f]{16}$/);
+
+        const cbc = await receivedOrder();
+        const notReceived = await receivedOrder({ receive: false });
+        const otherTest = await receivedOrder({ panels: ['BIOCHEM'] });
+        expect((await poll(bridge)).body.ordersStamp).not.toBe(before);
+
+        const res = await signed(bridge, 'GET', '/api/v1/bridge/orders');
+        expect(res.status).toBe(200);
+        const mine = res.body.orders.find((o) => o.accession === cbc.order.accession);
+        expect(mine).toEqual({
+            ids: [barcodeOf(cbc), cbc.order.accession],
+            accession: cbc.order.accession,
+            panels: ['CBC'],
+            priority: 'routine',
+            patient: { mrn: cbc.patientFields.mrn, familyName: 'Bridgeman', givenName: cbc.patientFields.givenName, dob: '1980-05-17', sex: 'F' },
+        });
+        const accessions = res.body.orders.map((o) => o.accession);
+        expect(accessions).not.toContain(notReceived.order.accession);
+        expect(accessions).not.toContain(otherTest.order.accession);
+        const row = await AuditLog.findOne({ action: 'bridge.orders_fetched', entityId: bridge.id }).sort({ seq: -1 }).lean();
+        expect(Object.keys(row.details)).toEqual(['orders']);
+        expect(JSON.stringify(row)).not.toContain('Bridgeman');
+
+        expect((await signed(other, 'GET', '/api/v1/bridge/orders')).body.orders).toEqual([]);
+    });
+
+    test('a live query by barcode or accession; another bridge can’t ask for this analyzer', async () => {
+        const order = await receivedOrder();
+        const ask = (b, ids) => signed(b, 'POST', '/api/v1/bridge/query', { instrument: analyzer._id, ids });
+        const res = await ask(bridge, [barcodeOf(order), 'NOT-A-TUBE']);
+        expect(res.status).toBe(200);
+        expect(res.body.orders).toHaveLength(1);
+        expect(res.body.orders[0]).toMatchObject({ accession: order.order.accession, panels: ['CBC'] });
+        expect((await ask(bridge, [order.order.accession])).body.orders[0].ids).toContain(barcodeOf(order));
+        expect((await ask(other, [barcodeOf(order)])).status).toBe(404);
+        const row = await AuditLog.findOne({ action: 'instrument.host_query', entityId: analyzer._id }).sort({ seq: -1 }).lean();
+        expect(row.details).toEqual({ asked: 1, found: 1 });
+
+        // A cancelled order isn't run.
+        expect((await agents.technician.post(`/api/v1/orders/${order.order.accession}/cancel`).send({ reason: 'Duplicate order' })).status).toBe(200);
+        expect((await ask(bridge, [barcodeOf(order)])).body.orders).toEqual([]);
+    });
+
+    test('the audit chain is intact', async () => {
+        expect(await verifyAuditLog()).toMatchObject({ ok: true, problemCount: 0 });
+    });
+});
+
 describe('pairing attempts', () => {
     test('ten wrong codes in a minute stop further attempts for a while', async () => {
         const { publicKey } = newKey();
@@ -504,3 +669,4 @@ describe('the signed routes don’t accept a session', () => {
         expect(res.headers[HEADERS.bridge]).toBeUndefined();
     });
 });
+

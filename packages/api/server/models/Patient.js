@@ -22,5 +22,8 @@ PatientSchema.pre('validate', function setSearch() {
 });
 
 // Defined once: tests and the dev server may import this module more than once.
+// Host query: has anything changed since the bridge's last fetch?
+PatientSchema.index({ updatedAt: -1 });
+
 const definePatient = () => mongoose.model('Patient', PatientSchema);
 export default /** @type {ReturnType<typeof definePatient>} */ (mongoose.models.Patient) ?? definePatient();

@@ -74,7 +74,7 @@ export function messagesRouter() {
             const { raw, contentKey: _key, ...rest } = message;
             const [named] = await withNames([rest]);
             await auditReq(req, { action: 'message.read', entity: 'message', entityId: message._id });
-            res.json({ message: named, summary: summarize(raw), unmatched });
+            res.json({ message: named, summary: summarize(raw, message.protocol ?? 'hl7'), unmatched });
         }),
     );
 

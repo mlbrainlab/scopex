@@ -2,7 +2,7 @@ import express, { Router, type Request } from 'express';
 import { createHash } from 'node:crypto';
 import type { Types } from 'mongoose';
 import { z } from 'zod';
-import { MAX_PUSH_BYTES, pairRequest, pollRequest, pushRequest, type BridgeConfig } from '@scopex/shared/bridge/contract';
+import { MAX_PUSH_BYTES, pairRequest, pollRequest, pushRequest, queryRequest, type BridgeConfig, type Transport } from '@scopex/shared/bridge/contract';
 import { readPublicKey } from '@scopex/shared/bridge/sign';
 import Bridge from '../models/Bridge.ts';
 import Instrument from '../models/Instrument.ts';
@@ -10,6 +10,7 @@ import { audit } from '../audit.js';
 import { handle, Problem } from '../problem.ts';
 import { bridgeActor, hashCode, pairingFailed, pairingLimit, requireBridge } from '../bridge/auth.ts';
 import { ingest } from '../bridge/ingest.ts';
+import { openOrders, orderCodes, ordersStamp, queryOrders } from '../bridge/orders.ts';
 
 // The API the lab bridge calls: /api/v1/bridge/*. Mounted before the app's
 // JSON parser, because every request but pairing is signed over its exact
@@ -24,16 +25,33 @@ const parse = <T extends z.ZodType>(schema: T, req: Request): z.infer<T> => {
 // What the bridge needs to run its instruments.
 export async function bridgeConfig(bridge: { _id: Types.ObjectId; name: string }): Promise<BridgeConfig> {
     const instruments = await Instrument.find({ bridge: bridge._id }).sort({ name: 1 }).lean();
-    const list = instruments.map((i) => ({
-        id: String(i._id),
-        name: i.name,
-        driver: i.driver as 'hl7',
-        transport:
-            i.transport?.kind === 'tcp-client'
-                ? { kind: 'tcp-client' as const, host: i.transport.host ?? '', port: Number(i.transport.port) }
-                : { kind: 'tcp-server' as const, host: i.transport?.host ?? '', port: Number(i.transport?.port) },
-        active: Boolean(i.active),
-    }));
+    const list = instruments.map((i) => {
+        const t = i.transport;
+        const transport: Transport =
+            t?.kind === 'serial'
+                ? {
+                      kind: 'serial',
+                      path: t.path ?? '',
+                      baudRate: (t.baudRate ?? 9600) as Extract<Transport, { kind: 'serial' }>['baudRate'],
+                      dataBits: t.dataBits === 7 ? 7 : 8,
+                      parity: (t.parity ?? 'none') as 'none' | 'even' | 'odd',
+                      stopBits: t.stopBits === 2 ? 2 : 1,
+                  }
+                : t?.kind === 'tcp-client'
+                  ? { kind: 'tcp-client', host: t.host ?? '', port: Number(t.port) }
+                  : { kind: 'tcp-server', host: t?.host ?? '', port: Number(t?.port) };
+        const hostQuery = i.driver === 'astm' && Boolean(i.hostQuery);
+        return {
+            id: String(i._id),
+            name: i.name,
+            driver: i.driver as 'hl7' | 'astm',
+            transport,
+            active: Boolean(i.active),
+            // Sent only for the instruments that use them (older bridges
+            // ignore what they don't know).
+            ...(hostQuery ? { hostQuery, orderCodes: orderCodes(i) } : {}),
+        };
+    });
     const body = { bridge: { id: String(bridge._id), name: bridge.name }, instruments: list };
     return { version: createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 16), ...body };
 }
@@ -96,7 +114,8 @@ export function bridgeApiRouter() {
                 },
             );
             const config = await bridgeConfig(bridge);
-            res.json({ configVersion: config.version, serverTime: new Date().toISOString() });
+            const stamp = await ordersStamp(bridge._id);
+            res.json({ configVersion: config.version, serverTime: new Date().toISOString(), ...(stamp ? { ordersStamp: stamp } : {}) });
         }),
     );
 
@@ -104,6 +123,37 @@ export function bridgeApiRouter() {
         '/config',
         handle(async (req, res) => {
             res.json(await bridgeConfig(req.bridge!));
+        }),
+    );
+
+    // Host query: the open orders this bridge's analyzers may ask about, for
+    // its cache. Patient details: audited, with the count only.
+    router.get(
+        '/orders',
+        handle(async (req, res) => {
+            const bridge = req.bridge!;
+            const [orders, stamp] = await Promise.all([openOrders(bridge._id), ordersStamp(bridge._id)]);
+            await audit({ actor: bridgeActor(bridge), ip: req.ip, action: 'bridge.orders_fetched', entity: 'bridge', entityId: bridge._id, details: { orders: orders.length } });
+            res.json({ stamp: stamp ?? '', orders });
+        }),
+    );
+
+    // Host query, live: an analyzer asks about the tubes in front of it.
+    router.post(
+        '/query',
+        handle(async (req, res) => {
+            const bridge = req.bridge!;
+            const body = parse(queryRequest, req);
+            const orders = await queryOrders(bridge._id, body.instrument, body.ids);
+            await audit({
+                actor: bridgeActor(bridge),
+                ip: req.ip,
+                action: 'instrument.host_query',
+                entity: 'instrument',
+                entityId: body.instrument,
+                details: { asked: body.ids.length, found: orders.length },
+            });
+            res.json({ orders });
         }),
     );
 

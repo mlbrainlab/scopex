@@ -98,9 +98,11 @@ export function buildRecord(type: string, fields: (string | string[][])[], d: De
 export const headerDelimiters = (d: Delimiters = DEFAULT_DELIMITERS) => `${d.repeat}${d.component}${d.escape}`;
 
 // YYYYMMDDHHMMSS, as ASTM times are written.
+// ASTM times carry no time zone: analyzers read them as local time, so
+// this is the local time of the computer (the bridge, in the lab).
 export function astmNow(at = new Date()): string {
     const p = (n: number) => String(n).padStart(2, '0');
-    return `${at.getUTCFullYear()}${p(at.getUTCMonth() + 1)}${p(at.getUTCDate())}${p(at.getUTCHours())}${p(at.getUTCMinutes())}${p(at.getUTCSeconds())}`;
+    return `${at.getFullYear()}${p(at.getMonth() + 1)}${p(at.getDate())}${p(at.getHours())}${p(at.getMinutes())}${p(at.getSeconds())}`;
 }
 
 // The specimen IDs a request (Q) record asks about: Q.3, each repeat's

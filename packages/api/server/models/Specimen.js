@@ -29,5 +29,8 @@ const SpecimenSchema = new mongoose.Schema(
 );
 
 // Defined once: tests and the dev server may import this module more than once.
+// Host query: has anything changed since the bridge's last fetch?
+SpecimenSchema.index({ updatedAt: -1 });
+
 const defineSpecimen = () => mongoose.model('Specimen', SpecimenSchema);
 export default /** @type {ReturnType<typeof defineSpecimen>} */ (mongoose.models.Specimen) ?? defineSpecimen();

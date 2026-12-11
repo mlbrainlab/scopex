@@ -78,13 +78,15 @@ export interface LinkOptions {
     // How long the bridge waits after a NAK to its ENQ, and after contention.
     busyRetryMs?: number;
     contentionWaitMs?: number;
+    // Told when a message given to send() was delivered, or dropped.
+    onSent?: (message: string, delivered: boolean) => void;
 }
 
 type Phase = 'idle' | 'receiving' | 'enquiring' | 'sending';
 
 export class AstmLink {
     private readonly stream: ByteStream;
-    private readonly opts: Required<Omit<LinkOptions, 'context'>> & { context: object };
+    private readonly opts: Required<Omit<LinkOptions, 'context' | 'onSent'>> & Pick<LinkOptions, 'onSent'> & { context: object };
     private phase: Phase = 'idle';
     private timer: NodeJS.Timeout | null = null;
     private holdTimer: NodeJS.Timeout | null = null;
@@ -316,7 +318,7 @@ export class AstmLink {
         this.clear();
         this.phase = 'idle';
         if (this.enquiries >= 6) {
-            this.outbox.shift();
+            this.sent(false);
             this.enquiries = 0;
             this.opts.log.warn(this.opts.context, 'ASTM: the analyzer didn’t accept a message from the bridge; it is dropped');
         }
@@ -370,14 +372,19 @@ export class AstmLink {
     }
 
     private finishSending() {
-        this.outbox.shift();
+        this.sent(true);
         this.write(EOT);
         this.toIdle();
     }
 
     private giveUp() {
-        this.outbox.shift();
+        this.sent(false);
         this.write(EOT);
         this.toIdle();
+    }
+
+    private sent(delivered: boolean) {
+        const message = this.outbox.shift();
+        if (message !== undefined) this.opts.onSent?.(message, delivered);
     }
 }
