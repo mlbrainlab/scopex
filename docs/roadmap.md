@@ -87,6 +87,13 @@ Lab bridge (Node service) ──────────────┘   push: 
     - Print jobs go only to a bridge that says it can print, so an older bridge doesn't hold them.
   - **Version skew.** The bridge reads its instruments one by one; an instrument a bridge doesn't understand is reported as unsupported, and the rest keep running.
   - **HL7 analyzer host queries** (IHE LAW QBP^Q11) come in Phase 5 with the order messages.
+- **EMR interface (Phase 5).**
+  - **Orders in (5a).** An **EMR interface** (`Endpoint`) belongs to a bridge, which listens for the EMR's ORM^O01 and OML^O21 over MLLP. As with analyzers, the EMR gets AA only after the bridge's queue write, so Scopex can never refuse a message afterwards: every message is recorded, and one that couldn't be used waits for someone (counted in the menu badge beside unmatched results), to be processed again after the cause is fixed, or set aside with a note.
+    - One Scopex order per message; each test is keyed by `(interface, placer order number)` (`Order.placerKeys`, unique), so a test sent again is never ordered twice and a later message with new tests makes a new order. Messages are deduplicated by the same content key as other HL7.
+    - Test codes: the interface's code map, then the catalogue's codes. Patients: by MRN, with the same name and date-of-birth check as imports.
+    - Cancels apply to whole orders only, and never once a result was released.
+    - Only addresses on the interface's list may connect (the bridge closes others), and an optional MSH-3/MSH-4 check refuses other senders. MLLP has no encryption: hospital network or VPN.
+    - EMR work goes only to bridges that report the `emr-orders` feature.
 - **Imports never overwrite silently.** Imports merge into a draft and never blank values the file doesn't have. A row is skipped if the report changed since the preview. A row, order or message is recorded as done only when it imported successfully, so a failed one can be retried.
 
 ## Phases
@@ -98,7 +105,7 @@ Lab bridge (Node service) ──────────────┘   push: 
 | 2 Core LIS | 2a: catalogue, patients, orders, specimen barcodes and browser label printing. 2b: result entry, review → verify → release, corrections, printable patient report. 2c: two-factor sign-in, tamper-evident audit log | Done |
 | 3 Imports + monorepo | 3a: workspaces and TypeScript with a `shared` package. 3b: CSV/XLSX mapping wizard for results and bulk orders, PDF attachments. 3c: HL7 file import, historical records | Done |
 | 4 Bridge + analyzers | 4a: bridge service (also a Compose service), pairing and signed requests, HL7/MLLP analyzers, simulator, instruments, message log and unmatched results. 4b: ASTM over TCP and serial, host query. 4c: ZPL label printing through outbox jobs | Done |
-| 5 EMR interface | ORM/OML in, ORU^R01 out with ACK, retry and dead-letter handling; file/SFTP export; resend | |
+| 5 EMR interface | 5a: ORM/OML orders in through the bridge. ORU^R01 out with ACK, retry and dead-letter handling; file/SFTP export; resend | In progress |
 | 6 FHIR R4 | Patient, ServiceRequest, DiagnosticReport and Observation read and search; SMART backend auth | |
 | 7 Release readiness | Backup/restore docs, monitoring hooks, load test, validation toolkit, v1.0 release | |
 

@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
+import Message from '../models/Message.ts';
+import { OPEN_PROBLEMS } from './endpoints.ts';
 import UnmatchedResult from '../models/UnmatchedResult.ts';
 import Instrument from '../models/Instrument.ts';
 import { actorOf, requireAuth } from '../middleware/session.js';
@@ -72,7 +74,10 @@ export function unmatchedRouter() {
     router.get(
         '/count',
         handle(async (_req, res) => {
-            res.json({ open: await UnmatchedResult.countDocuments({ status: 'open' }) });
+            // With the orders from EMRs that couldn't be used: both mean a
+            // tube or a result is waiting on someone.
+            const [open, emrOrders] = await Promise.all([UnmatchedResult.countDocuments({ status: 'open' }), Message.countDocuments(OPEN_PROBLEMS)]);
+            res.json({ open, emrOrders });
         }),
     );
 

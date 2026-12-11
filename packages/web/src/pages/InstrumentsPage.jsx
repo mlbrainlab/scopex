@@ -47,6 +47,9 @@ export default function InstrumentsPage() {
           <Link to="/unmatched" className="btn btn-ghost">
             {t("nav.unmatched")}
           </Link>
+          <Link to="/interfaces" className="btn btn-ghost">
+            {t("nav.interfaces")}
+          </Link>
           {isAdmin && (
             <button
               type="button"

@@ -72,14 +72,26 @@ export const instrumentConfig = z.object({
 });
 export type InstrumentConfig = z.infer<typeof instrumentConfig>;
 
-// Instruments are read one by one: an older bridge reports one it doesn't
-// understand as unsupported and keeps running the others.
+// An EMR interface the bridge listens for: the EMR connects and sends
+// orders (ORM^O01, OML^O21) over MLLP. allowFrom: the addresses it may
+// connect from (empty: any).
+export const endpointConfig = z.object({
+    id,
+    name: z.string(),
+    active: z.boolean(),
+    ordersIn: z.object({ host: z.string().trim().max(255).default(''), port, allowFrom: z.array(z.string().max(64)).max(20).default([]) }).nullable(),
+});
+export type EndpointConfig = z.infer<typeof endpointConfig>;
+
+// Instruments and endpoints are read one by one: an older bridge reports one
+// it doesn't understand as unsupported and keeps running the others.
 export const bridgeConfig = z.object({
     version: z.string(),
     bridge: z.object({ id, name: z.string() }),
     instruments: z.array(z.unknown()),
+    endpoints: z.array(z.unknown()).default([]),
 });
-export type BridgeConfig = Omit<z.infer<typeof bridgeConfig>, 'instruments'> & { instruments: unknown[] };
+export type BridgeConfig = Omit<z.infer<typeof bridgeConfig>, 'instruments' | 'endpoints'> & { instruments: unknown[]; endpoints: unknown[] };
 
 // ---------- Heartbeat ----------
 
@@ -94,8 +106,9 @@ export const instrumentState = z.object({
 export type InstrumentState = z.infer<typeof instrumentState>;
 
 // What a bridge can do beyond analyzers. Scopex sends print jobs only to a
-// bridge that says it can print (older bridges say nothing).
-export const BRIDGE_FEATURES = ['print'] as const;
+// bridge that says it can print; emr-orders: it listens for EMR orders
+// (older bridges say nothing).
+export const BRIDGE_FEATURES = ['print', 'emr-orders'] as const;
 
 export const pollRequest = z.object({
     version: z.string().max(40),
@@ -154,6 +167,9 @@ export const MAX_PUSH_BYTES = 2_000_000;
 export const pushedMessage = z.object({
     // The bridge's own id for the message: a re-sent push returns the same outcome.
     queueId: z.string().regex(/^[0-9a-f-]{16,64}$/),
+    // instrument: from an analyzer (the instrument's id); emr: orders from an
+    // EMR interface (the endpoint's id, in the same field).
+    channel: z.enum(['instrument', 'emr']).default('instrument'),
     instrument: id,
     protocol: z.enum(PROTOCOLS),
     receivedAt: z.iso.datetime(),

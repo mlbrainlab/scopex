@@ -1,0 +1,435 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router';
+import { t } from '../i18n';
+import { createEndpoint, errorMessage, fetchBridges, fetchEndpoints, fetchMessages, fetchPanels, reprocessMessage, updateEndpoint } from '../lib/api';
+import { authClient } from '../lib/auth';
+import { formatDateTime } from '../lib/lis';
+import StatusBadge, { CONNECTION_TONES, MESSAGE_TONES } from '../components/StatusBadge';
+import Drawer from '../components/Drawer';
+import { useToast } from '../components/Toast';
+
+// EMR interfaces: hospital systems that send orders through a lab bridge,
+// and the orders from them that couldn't be placed. Everyone sees them;
+// admins set them up and process messages again.
+export default function InterfacesPage() {
+    const notify = useToast();
+    const { data: session } = authClient.useSession();
+    const isAdmin = session?.user.role === 'admin';
+    const [endpoints, setEndpoints] = useState(null);
+    const [waiting, setWaiting] = useState([]);
+    const [error, setError] = useState(false);
+    const [editing, setEditing] = useState(null);
+
+    const load = useCallback(
+        () =>
+            Promise.all([fetchEndpoints(), fetchMessages({ open: 'true' })]).then(([e, m]) => {
+                setEndpoints(e);
+                setWaiting(m.messages);
+            }, () => setError(true)),
+        [],
+    );
+    useEffect(() => {
+        load();
+    }, [load]);
+
+    const reprocess = async (m) => {
+        try {
+            const res = await reprocessMessage(m._id);
+            notify(res.problem ? res.problem.reason : t('messages.reprocessed'), res.problem ? 'error' : undefined);
+            window.dispatchEvent(new Event('scopex:unmatched'));
+            await load();
+        } catch (err) {
+            notify(errorMessage(err, t('common.failed')), 'error');
+        }
+    };
+
+    return (
+        <>
+            <div className="page-header">
+                <div>
+                    <nav className="crumbs" aria-label={t('common.breadcrumb')}>
+                        <Link to="/instruments">{t('nav.instruments')}</Link>
+                    </nav>
+                    <h1>{t('interfaces.title')}</h1>
+                    <p className="page-lede">{t('interfaces.lede')}</p>
+                </div>
+                <div className="header-actions">
+                    <Link to="/messages?channel=mllp" className="btn btn-ghost">
+                        {t('nav.messages')}
+                    </Link>
+                    {isAdmin && (
+                        <button type="button" className="btn btn-primary" onClick={() => setEditing({})}>
+                            {t('interfaces.add')}
+                        </button>
+                    )}
+                </div>
+            </div>
+
+            {error && <p className="banner banner-error">{t('common.failed')}</p>}
+            {!endpoints && !error && <p className="muted">{t('common.loading')}</p>}
+            {endpoints?.length === 0 && (
+                <p className="empty">
+                    {t('interfaces.none')} {isAdmin && t('interfaces.noneAdmin')}
+                </p>
+            )}
+            {endpoints?.length > 0 && (
+                <section className="card table-card">
+                    <div className="table-scroll">
+                        <table className="table table-cards">
+                            <thead>
+                                <tr>
+                                    <th scope="col">{t('interfaces.name')}</th>
+                                    <th scope="col">{t('interfaces.connection')}</th>
+                                    <th scope="col">{t('interfaces.ordersIn')}</th>
+                                    <th scope="col">{t('interfaces.bridge')}</th>
+                                    {isAdmin && (
+                                        <th scope="col">
+                                            <span className="visually-hidden">{t('common.actions')}</span>
+                                        </th>
+                                    )}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {endpoints.map((e) => (
+                                    <tr key={e._id} className={e.active ? undefined : 'row-muted'}>
+                                        <td data-label={t('interfaces.name')}>
+                                            <strong>{e.name}</strong>
+                                            {e.problems > 0 && (
+                                                <Link className="text-link small block" to={`/messages?open=true&endpoint=${e._id}`}>
+                                                    {t('interfaces.problems', { count: e.problems })}
+                                                </Link>
+                                            )}
+                                        </td>
+                                        <td data-label={t('interfaces.connection')}>{connectionOf(e)}</td>
+                                        <td data-label={t('interfaces.ordersIn')} className="small mono">
+                                            {e.ordersIn?.enabled ? `${e.ordersIn.host || '*'}:${e.ordersIn.port}` : t('interfaces.ordersOff')}
+                                            {e.ordersIn?.enabled && <span className="muted block">{e.ordersIn.allowFrom?.length ? e.ordersIn.allowFrom.join(', ') : t('interfaces.anyAddress')}</span>}
+                                        </td>
+                                        <td data-label={t('interfaces.bridge')} className="small">
+                                            {e.bridgeName}
+                                        </td>
+                                        {isAdmin && (
+                                            <td>
+                                                <div className="row-actions">
+                                                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(e)}>
+                                                        {t('common.edit')}
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        )}
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            )}
+
+            <section className="stack-sm section-gap">
+                <h2 className="section-title">{t('interfaces.waitingTitle')}</h2>
+                <p className="muted small">{t('interfaces.waitingLede')}</p>
+                {waiting.length === 0 ? (
+                    <p className="empty">{t('interfaces.waitingNone')}</p>
+                ) : (
+                    <div className="card table-card">
+                        <div className="table-scroll">
+                            <table className="table table-cards">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">{t('interfaces.received')}</th>
+                                        <th scope="col">{t('interfaces.from')}</th>
+                                        <th scope="col">{t('interfaces.placers')}</th>
+                                        <th scope="col">{t('interfaces.reason')}</th>
+                                        {isAdmin && (
+                                            <th scope="col">
+                                                <span className="visually-hidden">{t('common.actions')}</span>
+                                            </th>
+                                        )}
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {waiting.map((m) => (
+                                        <tr key={m._id}>
+                                            <td data-label={t('interfaces.received')} className="small nowrap">
+                                                <Link className="text-link" to={`/messages/${m._id}`}>
+                                                    {formatDateTime(m.createdAt)}
+                                                </Link>
+                                                <span className="block">
+                                                    <StatusBadge status={m.status} prefix="emrStatus" tones={MESSAGE_TONES} />
+                                                </span>
+                                            </td>
+                                            <td data-label={t('interfaces.from')} className="small">
+                                                {m.endpointName || '—'}
+                                            </td>
+                                            <td data-label={t('interfaces.placers')} className="small mono">
+                                                {(m.specimenIds ?? []).join(', ') || '—'}
+                                            </td>
+                                            <td data-label={t('interfaces.reason')} className="small">
+                                                {m.reason}
+                                            </td>
+                                            {isAdmin && (
+                                                <td>
+                                                    <div className="row-actions">
+                                                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => reprocess(m)}>
+                                                            {t('messages.reprocess')}
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            )}
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                )}
+            </section>
+
+            <EndpointDrawer
+                endpoint={editing}
+                onClose={() => setEditing(null)}
+                onSaved={async () => {
+                    setEditing(null);
+                    await load();
+                }}
+            />
+        </>
+    );
+}
+
+function connectionOf(e) {
+    if (!e.active) return <span className="muted small">{t('interfaces.inactive')}</span>;
+    if (e.bridgeRevoked) return <span className="muted small">{t('interfaces.bridgeRemoved')}</span>;
+    if (e.bridgeOutdated) return <span className="text-warning small">{t('interfaces.bridgeOld')}</span>;
+    if (!e.ordersIn?.enabled) return <span className="muted small">{t('interfaces.ordersOff')}</span>;
+    const state = e.connection?.state ?? 'unknown';
+    return (
+        <>
+            <StatusBadge status={state} prefix="emrConnection" tones={CONNECTION_TONES} />
+            {e.connection?.detail && <span className="muted small block">{e.connection.detail}</span>}
+        </>
+    );
+}
+
+const blank = { name: '', bridge: '', senderApp: '', senderFacility: '', enabled: true, host: '', port: '', allowFrom: '', codeMap: [], active: true };
+
+function EndpointDrawer({ endpoint, onClose, onSaved }) {
+    const notify = useToast();
+    const [form, setForm] = useState(blank);
+    const [bridges, setBridges] = useState([]);
+    const [panels, setPanels] = useState([]);
+    const [busy, setBusy] = useState(false);
+    const isNew = !endpoint?._id;
+
+    useEffect(() => {
+        if (!endpoint) return;
+        fetchBridges().then((list) => setBridges(list.filter((b) => !b.revokedAt)), () => {});
+        fetchPanels().then(setPanels, () => {});
+        setForm(
+            endpoint._id
+                ? {
+                      name: endpoint.name,
+                      bridge: String(endpoint.bridge),
+                      senderApp: endpoint.senderApp ?? '',
+                      senderFacility: endpoint.senderFacility ?? '',
+                      enabled: Boolean(endpoint.ordersIn?.enabled),
+                      host: endpoint.ordersIn?.host ?? '',
+                      port: endpoint.ordersIn?.port ? String(endpoint.ordersIn.port) : '',
+                      allowFrom: (endpoint.ordersIn?.allowFrom ?? []).join(', '),
+                      codeMap: (endpoint.codeMap ?? []).map((c) => ({ ...c })),
+                      active: endpoint.active,
+                  }
+                : blank,
+        );
+    }, [endpoint]);
+
+    const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
+    const setRow = (i, k) => (e) => setForm((f) => ({ ...f, codeMap: f.codeMap.map((row, j) => (j === i ? { ...row, [k]: e.target.value } : row)) }));
+
+    const submit = async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        const body = {
+            name: form.name.trim(),
+            bridge: form.bridge,
+            senderApp: form.senderApp.trim(),
+            senderFacility: form.senderFacility.trim(),
+            ordersIn: {
+                enabled: form.enabled,
+                host: form.host.trim(),
+                ...(form.port ? { port: Number(form.port) } : {}),
+                allowFrom: form.allowFrom
+                    .split(/[\s,]+/)
+                    .map((x) => x.trim())
+                    .filter(Boolean),
+            },
+            codeMap: form.codeMap.filter((r) => r.code.trim() || r.panel).map((r) => ({ code: r.code.trim(), panel: r.panel })),
+            active: form.active,
+        };
+        try {
+            if (isNew) await createEndpoint(body);
+            else await updateEndpoint(endpoint._id, body);
+            notify(t('interfaces.saved'));
+            await onSaved();
+        } catch (err) {
+            const issues = err?.response?.data?.issues?.map((i) => `${i.path}: ${i.message}`).join('; ');
+            notify(issues || errorMessage(err, t('common.failed')), 'error');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <Drawer
+            open={Boolean(endpoint)}
+            onClose={onClose}
+            title={isNew ? t('interfaces.add') : t('interfaces.editTitle', { name: endpoint?.name ?? '' })}
+            footer={
+                <>
+                    <button type="button" className="btn btn-ghost" onClick={onClose}>
+                        {t('common.cancel')}
+                    </button>
+                    <button type="submit" form="endpoint-form" className="btn btn-primary" disabled={busy}>
+                        {t('common.save')}
+                    </button>
+                </>
+            }
+        >
+            <form id="endpoint-form" className="stack" onSubmit={submit} noValidate>
+                <div className="field-grid">
+                    <div className="field">
+                        <label htmlFor="e-name">{t('interfaces.name')}</label>
+                        <input id="e-name" className="input" value={form.name} onChange={set('name')} maxLength={80} placeholder={t('interfaces.namePlaceholder')} data-autofocus required />
+                    </div>
+                    <div className="field">
+                        <label htmlFor="e-bridge">{t('interfaces.bridge')}</label>
+                        <select id="e-bridge" className="select" value={form.bridge} onChange={set('bridge')} required>
+                            <option value="">{t('common.choose')}</option>
+                            {bridges.map((b) => (
+                                <option key={b._id} value={b._id}>
+                                    {b.name}
+                                </option>
+                            ))}
+                        </select>
+                        {bridges.length === 0 && (
+                            <span className="muted small">
+                                <Link className="text-link" to="/admin/bridges">
+                                    {t('instruments.addBridgeFirst')}
+                                </Link>
+                            </span>
+                        )}
+                    </div>
+                </div>
+
+                <label className="check-line">
+                    <input type="checkbox" checked={form.enabled} onChange={set('enabled')} />
+                    <span>
+                        <strong>{t('interfaces.enableOrdersIn')}</strong>
+                    </span>
+                </label>
+                {form.enabled && (
+                    <>
+                        <div className="field-grid">
+                            <div className="field">
+                                <label htmlFor="e-port">{t('interfaces.port')}</label>
+                                <input id="e-port" className="input mono" type="number" min={1} max={65535} value={form.port} onChange={set('port')} aria-describedby="e-port-help" required />
+                                <span id="e-port-help" className="muted small">
+                                    {t('interfaces.portHelp')}
+                                </span>
+                            </div>
+                            <div className="field">
+                                <label htmlFor="e-host">{t('interfaces.host')}</label>
+                                <input id="e-host" className="input mono" value={form.host} onChange={set('host')} maxLength={255} aria-describedby="e-host-help" />
+                                <span id="e-host-help" className="muted small">
+                                    {t('interfaces.hostHelp')}
+                                </span>
+                            </div>
+                        </div>
+                        <div className="field">
+                            <label htmlFor="e-allow">{t('interfaces.allowFrom')}</label>
+                            <input id="e-allow" className="input mono" value={form.allowFrom} onChange={set('allowFrom')} placeholder="10.0.0.20" aria-describedby="e-allow-help" />
+                            <span id="e-allow-help" className="muted small">
+                                {t('interfaces.allowFromHelp')}
+                            </span>
+                        </div>
+                    </>
+                )}
+
+                <div className="field-grid">
+                    <div className="field">
+                        <label htmlFor="e-app">{t('interfaces.senderApp')}</label>
+                        <input id="e-app" className="input mono" value={form.senderApp} onChange={set('senderApp')} maxLength={180} aria-describedby="e-sender-help" />
+                    </div>
+                    <div className="field">
+                        <label htmlFor="e-facility">{t('interfaces.senderFacility')}</label>
+                        <input id="e-facility" className="input mono" value={form.senderFacility} onChange={set('senderFacility')} maxLength={180} aria-describedby="e-sender-help" />
+                    </div>
+                </div>
+                <span id="e-sender-help" className="muted small">
+                    {t('interfaces.senderHelp')}
+                </span>
+
+                <section className="stack-sm" aria-labelledby="emr-code-title">
+                    <h3 id="emr-code-title" className="section-title">
+                        {t('interfaces.codeMap')}
+                    </h3>
+                    <p className="muted small">{t('interfaces.codeMapHelp')}</p>
+                    {form.codeMap.length > 0 && (
+                        <table className="table code-map table-cards">
+                            <thead>
+                                <tr>
+                                    <th scope="col">{t('interfaces.code')}</th>
+                                    <th scope="col">{t('interfaces.test')}</th>
+                                    <th scope="col">
+                                        <span className="visually-hidden">{t('common.actions')}</span>
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {form.codeMap.map((row, i) => (
+                                    <tr key={i}>
+                                        <td data-label={t('interfaces.code')}>
+                                            <input className="input mono" value={row.code} onChange={setRow(i, 'code')} aria-label={t('interfaces.code')} maxLength={80} />
+                                        </td>
+                                        <td data-label={t('interfaces.test')}>
+                                            <select className="select" value={row.panel} onChange={setRow(i, 'panel')} aria-label={t('interfaces.test')}>
+                                                <option value="">{t('common.choose')}</option>
+                                                {panels.map((p) => (
+                                                    <option key={p.code} value={p.code}>
+                                                        {p.code} · {p.name}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </td>
+                                        <td>
+                                            <button
+                                                type="button"
+                                                className="btn btn-ghost btn-sm"
+                                                onClick={() => setForm((f) => ({ ...f, codeMap: f.codeMap.filter((_, j) => j !== i) }))}
+                                                aria-label={t('interfaces.removeCode', { code: row.code || '—' })}
+                                            >
+                                                {t('common.remove')}
+                                            </button>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    )}
+                    <div>
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setForm((f) => ({ ...f, codeMap: [...f.codeMap, { code: '', panel: '' }] }))}>
+                            {t('interfaces.addCode')}
+                        </button>
+                    </div>
+                </section>
+
+                <label className="check-line">
+                    <input type="checkbox" checked={form.active} onChange={set('active')} />
+                    <span>
+                        <strong>{t('interfaces.active')}</strong>
+                    </span>
+                </label>
+            </form>
+        </Drawer>
+    );
+}

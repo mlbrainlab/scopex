@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 import { MESSAGE_OUTCOMES } from '@scopex/shared/bridge/contract';
 
 // An HL7 or ASTM message Scopex took in: from a result file, or from an analyzer
-// through the lab bridge (and, in Phase 5, from an EMR over MLLP). The raw
+// through the lab bridge, or orders from an EMR over MLLP (channel mllp). The raw
 // text is patient data: it is never logged, and only admins can open it.
 //
 // The content key identifies a message for spotting repeats: the sender
@@ -40,6 +40,8 @@ const MessageSchema = new mongoose.Schema(
         // id for it (a re-sent delivery returns the same outcome) and when
         // the bridge received it.
         instrument: { type: mongoose.Schema.Types.ObjectId, ref: 'Instrument' },
+        // From an EMR interface (channel mllp).
+        endpoint: { type: mongoose.Schema.Types.ObjectId, ref: 'Endpoint' },
         bridge: { type: mongoose.Schema.Types.ObjectId, ref: 'Bridge' },
         queueId: String,
         receivedAt: Date,
@@ -47,7 +49,12 @@ const MessageSchema = new mongoose.Schema(
         // ASTM: a hash of the records but the header and terminator, to spot
         // an analyzer's resend (see bridge/ingest.ts).
         recordsHash: String,
+        // An EMR's order message set aside by an admin, with why.
+        resolvedBy: { _id: false, id: String, name: String },
+        resolvedAt: Date,
+        note: String,
         // Counts of the message's results: sent, matched, unmatched, QC.
+        // For EMR orders: tests asked for, done, not done.
         counts: { _id: false, results: Number, matched: Number, unmatched: Number, qc: Number },
     },
     { timestamps: { createdAt: true, updatedAt: false }, versionKey: false },
@@ -56,6 +63,7 @@ MessageSchema.index({ contentKey: 1 }, { unique: true, partialFilterExpression: 
 MessageSchema.index({ bridge: 1, queueId: 1 }, { unique: true, partialFilterExpression: { queueId: { $type: 'string' } } });
 MessageSchema.index({ createdAt: -1 });
 MessageSchema.index({ instrument: 1, createdAt: -1 });
+MessageSchema.index({ endpoint: 1, createdAt: -1 }, { partialFilterExpression: { endpoint: { $type: 'objectId' } } });
 MessageSchema.index({ status: 1, createdAt: -1 });
 MessageSchema.index({ instrument: 1, recordsHash: 1, receivedAt: -1 }, { partialFilterExpression: { recordsHash: { $type: 'string' } } });
 

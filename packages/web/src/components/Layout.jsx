@@ -26,7 +26,9 @@ export default function Layout() {
     const isAdmin = session?.user.role === 'admin';
     const canVerify = isAdmin || session?.user.role === 'verifier';
     const location = useLocation();
-    const unmatched = useUnmatchedCount(location.pathname);
+    const waiting = useUnmatchedCount(location.pathname);
+    const waitingTotal = waiting.open + waiting.emrOrders;
+    const waitingText = [waiting.open > 0 && t('nav.unmatchedCount', { count: waiting.open }), waiting.emrOrders > 0 && t('nav.emrOrdersCount', { count: waiting.emrOrders })].filter(Boolean).join('; ');
 
     return (
         <div className="shell">
@@ -58,12 +60,12 @@ export default function Layout() {
                         <NavLink to="/dashboard" className="nav-link">
                             {t('nav.dashboard')}
                         </NavLink>
-                        <NavLink to="/instruments" className={({ isActive }) => (isActive || /^\/(messages|unmatched)/.test(location.pathname) ? 'nav-link active' : 'nav-link')}>
+                        <NavLink to="/instruments" className={({ isActive }) => (isActive || /^\/(messages|unmatched|interfaces)/.test(location.pathname) ? 'nav-link active' : 'nav-link')}>
                             {t('nav.instruments')}
-                            {unmatched > 0 && (
-                                <span className="nav-count" title={t('nav.unmatchedCount', { count: unmatched })}>
-                                    {unmatched}
-                                    <span className="visually-hidden"> {t('nav.unmatchedCount', { count: unmatched })}</span>
+                            {waitingTotal > 0 && (
+                                <span className="nav-count" title={waitingText}>
+                                    {waitingTotal}
+                                    <span className="visually-hidden"> {waitingText}</span>
                                 </span>
                             )}
                         </NavLink>
@@ -94,10 +96,10 @@ const ADMIN_LINKS = [
     ['/admin/printers', 'nav.printers'],
 ];
 
-// How many analyzer results wait to be matched, checked on each page change
-// and when the unmatched page changes it.
+// How many analyzer results wait to be matched, and EMR orders that couldn't
+// be placed, checked on each page change and when a page changes them.
 function useUnmatchedCount(pathname) {
-    const [count, setCount] = useState(0);
+    const [count, setCount] = useState({ open: 0, emrOrders: 0 });
     useEffect(() => {
         let live = true;
         const load = () => fetchUnmatchedCount().then((n) => live && setCount(n), () => {});

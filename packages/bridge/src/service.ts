@@ -7,6 +7,7 @@ import { queryAnswer } from './astm/hostQuery.ts';
 import type { SerialPortClass } from './transports/serial.ts';
 import { ApiClient, ApiError } from './client.ts';
 import { Instruments } from './instruments.ts';
+import { Endpoints } from './endpoints.ts';
 import { orderKey, Queue } from './queue.ts';
 import { privateKeyOf, type Identity, type Settings } from './config.ts';
 import type { Log } from './log.ts';
@@ -35,6 +36,7 @@ export interface ServiceOptions {
 export class BridgeService {
     readonly queue: Queue;
     readonly instruments: Instruments;
+    readonly endpoints: Endpoints;
     private readonly client: ApiClient;
     private readonly log: Log;
     private readonly settings: Settings;
@@ -58,6 +60,7 @@ export class BridgeService {
         this.queue = new Queue(path.join(dir, 'queue.db'));
         this.client = new ApiClient(identity.url, identity.bridgeId, privateKeyOf(identity));
         this.instruments = new Instruments(this.queue, log, () => this.wake?.(), { hostQuery: (i, ids) => this.answerQuery(i, ids), ...(serialPort ? { serialPort } : {}) });
+        this.endpoints = new Endpoints(this.queue, log, () => this.wake?.());
     }
 
     async start() {
@@ -80,6 +83,7 @@ export class BridgeService {
         await Promise.allSettled(this.loops);
         await this.printing;
         await this.instruments.stop();
+        await this.endpoints.stop();
         this.queue.close();
         this.log.info('bridge stopped');
     }
@@ -87,11 +91,12 @@ export class BridgeService {
     private async useConfig(config: BridgeConfig) {
         this.configVersion = config.version;
         await this.instruments.apply(config.instruments);
+        await this.endpoints.apply(config.endpoints);
     }
 
     // Every heartbeat's answer may hold jobs.
     private async heartbeat(): Promise<PollResponse> {
-        const res = await this.client.poll({ version: VERSION, features: [...BRIDGE_FEATURES], queue: this.queue.stats(), instruments: this.instruments.states() });
+        const res = await this.client.poll({ version: VERSION, features: [...BRIDGE_FEATURES], queue: this.queue.stats(), instruments: [...this.instruments.states(), ...this.endpoints.states()] });
         this.takeJobs(res.jobs);
         return res;
     }
@@ -219,7 +224,7 @@ export class BridgeService {
     async uploadOnce(): Promise<number> {
         const rows = this.queue.pending(MAX_PUSH, MAX_PUSH_BYTES - 100_000);
         if (!rows.length) return 0;
-        const messages: PushedMessage[] = rows.map((r) => ({ queueId: r.id, instrument: r.instrument, protocol: r.protocol as PushedMessage['protocol'], receivedAt: r.receivedAt, raw: r.raw }));
+        const messages: PushedMessage[] = rows.map((r) => ({ queueId: r.id, channel: r.channel, instrument: r.instrument, protocol: r.protocol as PushedMessage['protocol'], receivedAt: r.receivedAt, raw: r.raw }));
         try {
             const outcomes = await this.client.push(messages);
             const byId = new Map(outcomes.map((o) => [o.queueId, o]));

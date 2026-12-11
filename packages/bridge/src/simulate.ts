@@ -1,13 +1,14 @@
 import { parseArgs } from 'node:util';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { astmOrdersIn, fakePrinter, labelCount, astmQuery, astmResults, astmTo, astmWhenConnected, bloodCount, oruMessage, sendTo, sendWhenConnected } from './simulator.ts';
+import { astmOrdersIn, fakePrinter, ormMessage, labelCount, astmQuery, astmResults, astmTo, astmWhenConnected, bloodCount, oruMessage, sendTo, sendWhenConnected } from './simulator.ts';
 
 // npm run simulate -- --connect localhost:5100 --sample 261211000101
 // npm run simulate -- --listen 6000 --sample 261211000101 --repeat
 // npm run simulate -- --astm --connect localhost:5101 --sample 261211000101
 // npm run simulate -- --astm --query --connect localhost:5101 --sample 261211000101
 // npm run simulate -- --printer 9100 --out ./printed
+// npm run simulate -- --emr --connect localhost:6661 --mrn SIM-1 --test CBC --test BIOCHEM [--cancel] [--urgent]
 //
 // Sends a synthetic blood count for each sample ID, as an analyzer would:
 // HL7 over MLLP, or ASTM with --astm. --connect: to a bridge listening for
@@ -17,6 +18,9 @@ import { astmOrdersIn, fakePrinter, labelCount, astmQuery, astmResults, astmTo, 
 // acknowledgement. --query (ASTM) asks which tests to run for the samples
 // instead, and prints the answer. --printer runs a label printer on that
 // port instead: each job's ZPL is saved in --out (default ./printed).
+// --emr acts as a hospital EMR instead: it sends one order (ORM^O01) for a
+// synthetic patient with the given tests, each with its own placer number
+// (--placer prefix, default the MRN); --cancel cancels them instead.
 
 const { values } = parseArgs({
     options: {
@@ -31,8 +35,32 @@ const { values } = parseArgs({
         printer: { type: 'string' },
         out: { type: 'string', default: 'printed' },
         host: { type: 'string', default: '0.0.0.0' },
+        emr: { type: 'boolean', default: false },
+        mrn: { type: 'string', default: 'SIM-1' },
+        test: { type: 'string', multiple: true, default: [] },
+        placer: { type: 'string' },
+        cancel: { type: 'boolean', default: false },
+        urgent: { type: 'boolean', default: false },
     },
 });
+
+if (values.emr) {
+    if (!values.connect || !values.test.length) {
+        console.log('Usage: simulate --emr --connect host:port --mrn <id> --test <code> [--test …] [--placer <prefix>] [--cancel] [--urgent]');
+        process.exit(1);
+    }
+    const [h = 'localhost', p = '6661'] = values.connect.includes(':') ? values.connect.split(':') : ['localhost', values.connect];
+    const prefix = values.placer ?? values.mrn;
+    const message = ormMessage({
+        patient: { mrn: values.mrn, family: 'Simulated', given: 'Patient', dob: '19800101', sex: 'U' },
+        tests: values.test.map((code, i) => ({ placer: `${prefix}-${i + 1}`, code })),
+        control: values.cancel ? 'CA' : 'NW',
+        urgent: values.urgent,
+    });
+    const [code] = await sendTo(h, Number(p), [message]);
+    console.log(`${values.cancel ? 'Cancel' : 'Order'} for ${values.mrn} (${values.test.join(', ')}): ${code}`);
+    process.exit(code === 'AA' ? 0 : 1);
+}
 
 if (values.printer) {
     const dir = path.resolve(values.out);

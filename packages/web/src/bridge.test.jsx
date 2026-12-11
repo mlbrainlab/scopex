@@ -95,7 +95,7 @@ const instrument = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.fetchUnmatchedCount.mockResolvedValue(2);
+  api.fetchUnmatchedCount.mockResolvedValue({ open: 2, emrOrders: 0 });
   api.fetchBridges.mockResolvedValue([bridge]);
   api.fetchInstruments.mockResolvedValue([instrument]);
   api.fetchPanels.mockResolvedValue([cbc]);
