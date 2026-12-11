@@ -24,6 +24,10 @@ const ReviewPage = lazy(() => import('./pages/ReviewPage'));
 const AuditPage = lazy(() => import('./pages/AuditPage'));
 const ImportPage = lazy(() => import('./pages/ImportPage'));
 const ImportHistoryPage = lazy(() => import('./pages/ImportHistoryPage'));
+const InstrumentsPage = lazy(() => import('./pages/InstrumentsPage'));
+const MessagesPage = lazy(() => import('./pages/MessagesPage'));
+const UnmatchedPage = lazy(() => import('./pages/UnmatchedPage'));
+const BridgesPage = lazy(() => import('./pages/BridgesPage'));
 
 const lazyPage = (Page) => (
     <Suspense fallback={<p className="muted">{t('common.loading')}</p>}>
@@ -52,6 +56,10 @@ export default function App() {
                             <Route path="imports" element={lazyPage(ImportPage)} />
                             <Route path="imports/history" element={lazyPage(ImportHistoryPage)} />
                             <Route path="imports/history/:id" element={lazyPage(ImportHistoryPage)} />
+                            <Route path="instruments" element={lazyPage(InstrumentsPage)} />
+                            <Route path="messages" element={lazyPage(MessagesPage)} />
+                            <Route path="messages/:id" element={lazyPage(MessagesPage)} />
+                            <Route path="unmatched" element={lazyPage(UnmatchedPage)} />
                             <Route element={<RequireAuth roles={['verifier', 'admin']} />}>
                                 <Route path="review" element={lazyPage(ReviewQueuePage)} />
                                 <Route path="review/:accession/:code" element={lazyPage(ReviewPage)} />
@@ -61,6 +69,7 @@ export default function App() {
                                 <Route path="admin/catalogue" element={lazyPage(CataloguePage)} />
                                 <Route path="admin/settings" element={lazyPage(LabSettingsPage)} />
                                 <Route path="admin/audit" element={lazyPage(AuditPage)} />
+                                <Route path="admin/bridges" element={lazyPage(BridgesPage)} />
                             </Route>
                             {/* Addresses from before Phase 2. */}
                             <Route path="admin" element={<Navigate to="/dashboard" replace />} />

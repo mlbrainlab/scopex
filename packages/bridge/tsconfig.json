@@ -1,0 +1,9 @@
+{
+  // The lab bridge: strict TypeScript, run from source in development and
+  // compiled to dist/ for Docker and lab computers.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["src", "vitest.config.ts"]
+}

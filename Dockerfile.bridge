@@ -1,0 +1,45 @@
+# syntax=docker/dockerfile:1
+
+# The Scopex lab bridge: talks to analyzers on the lab network and sends
+# their messages to the Scopex API. See docs/install-bridge.md.
+# Its pairing key and message queue live in /data; keep that volume.
+
+# 1. Build: compile packages/shared and packages/bridge to dist/.
+FROM node:24-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json tsconfig.base.json ./
+COPY packages/shared/package.json packages/shared/
+COPY packages/api/package.json packages/api/
+COPY packages/web/package.json packages/web/
+COPY packages/bridge/package.json packages/bridge/
+RUN npm ci --ignore-scripts --no-audit --no-fund -w @scopex/shared -w @scopex/bridge --include-workspace-root
+COPY packages/shared packages/shared
+COPY packages/bridge packages/bridge
+RUN npm run build -w @scopex/shared && npm run build -w @scopex/bridge
+
+# 2. Production dependencies of the bridge only.
+FROM node:24-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY packages/shared/package.json packages/shared/
+COPY packages/api/package.json packages/api/
+COPY packages/web/package.json packages/web/
+COPY packages/bridge/package.json packages/bridge/
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund -w @scopex/bridge
+
+# 3. Runtime.
+FROM node:24-alpine
+ENV NODE_ENV=production \
+    SCOPEX_BRIDGE_DIR=/data
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json ./
+COPY packages/shared/package.json packages/shared/
+COPY --from=build /app/packages/shared/dist packages/shared/dist
+COPY packages/bridge/package.json packages/bridge/
+COPY --from=build /app/packages/bridge/dist packages/bridge/dist
+RUN mkdir -p /data && chown node:node /data
+USER node
+VOLUME ["/data"]
+ENTRYPOINT ["node", "packages/bridge/dist/cli.js"]
+CMD ["run"]

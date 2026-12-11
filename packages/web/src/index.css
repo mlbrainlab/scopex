@@ -1012,6 +1012,18 @@ textarea.input {
 }
 
 /* ---------- Responsive ---------- */
+/* The top bar holds eight links; below this width it drops the brand's
+   subtitle and the user's name, and tightens the links. */
+@media (max-width: 1240px) {
+    .brand-sub,
+    .user-button-name {
+        display: none;
+    }
+    .nav-link {
+        padding: 0 10px;
+    }
+}
+
 @media (max-width: 1100px) {
     .hide-sm {
         display: none;
@@ -2372,4 +2384,129 @@ progress {
 }
 .documents-add .field {
     flex: 1 1 240px;
+}
+
+/* Lab bridge, instruments, messages */
+.inline-form {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+.inline-form .grow {
+    flex: 1 1 240px;
+    margin: 0;
+}
+.row-muted td {
+    color: var(--text-tertiary);
+}
+.btn-danger-text {
+    color: var(--danger);
+}
+.stack-sm {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.pairing {
+    margin-bottom: 16px;
+    border-color: var(--accent);
+}
+.pairing-code {
+    margin: 0;
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+}
+.code-block,
+.raw-text {
+    display: block;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-sunken);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    overflow-x: auto;
+    white-space: pre;
+}
+.raw-text {
+    max-height: 420px;
+    margin: 0;
+}
+.code-map td {
+    vertical-align: top;
+}
+.code-map .input,
+.code-map .select {
+    width: 100%;
+    min-width: 110px;
+}
+/* On phones, a wide table becomes one card per row, each cell labelled. */
+@media (max-width: 640px) {
+    .table-cards thead {
+        display: none;
+    }
+    .table-cards tbody tr {
+        display: block;
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--border);
+    }
+    .table-cards tbody tr:last-child {
+        border-bottom: 0;
+    }
+    .table-cards td {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        gap: 4px 12px;
+        padding: 3px 0;
+        border: 0;
+        white-space: normal;
+    }
+    .table-cards td[data-label]::before {
+        content: attr(data-label);
+        flex: 0 0 96px;
+        color: var(--text-secondary);
+        font-family: var(--font);
+        font-size: 12px;
+        letter-spacing: normal;
+        padding-top: 2px;
+    }
+    .table-cards td > .counts-line {
+        flex-basis: 100%;
+        padding-left: 108px;
+    }
+    .table-cards td > .row-actions {
+        justify-content: flex-start;
+        flex-wrap: wrap;
+        margin-top: 6px;
+    }
+}
+.input.input-date {
+    width: auto;
+}
+.counts-line {
+    color: var(--text-secondary);
+    font-size: 13px;
+}
+.nav-count {
+    display: inline-block;
+    min-width: 18px;
+    margin-left: 6px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--danger);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+}
+.header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
 }

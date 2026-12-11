@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { authClient, roleLabel } from '../lib/auth';
 import { initials } from '../lib/format';
+import { fetchUnmatchedCount } from '../lib/api';
 import { t } from '../i18n';
 
 // Closes a popup menu on Escape or a click outside it.
@@ -25,6 +26,7 @@ export default function Layout() {
     const isAdmin = session?.user.role === 'admin';
     const canVerify = isAdmin || session?.user.role === 'verifier';
     const location = useLocation();
+    const unmatched = useUnmatchedCount(location.pathname);
 
     return (
         <div className="shell">
@@ -56,6 +58,15 @@ export default function Layout() {
                         <NavLink to="/dashboard" className="nav-link">
                             {t('nav.dashboard')}
                         </NavLink>
+                        <NavLink to="/instruments" className={({ isActive }) => (isActive || /^\/(messages|unmatched)/.test(location.pathname) ? 'nav-link active' : 'nav-link')}>
+                            {t('nav.instruments')}
+                            {unmatched > 0 && (
+                                <span className="nav-count" title={t('nav.unmatchedCount', { count: unmatched })}>
+                                    {unmatched}
+                                    <span className="visually-hidden"> {t('nav.unmatchedCount', { count: unmatched })}</span>
+                                </span>
+                            )}
+                        </NavLink>
                         {isAdmin && <AdminMenu active={location.pathname.startsWith('/admin/')} />}
                     </nav>
                     {session && <UserMenu user={session.user} />}
@@ -79,7 +90,25 @@ const ADMIN_LINKS = [
     ['/admin/catalogue', 'nav.catalogue'],
     ['/admin/settings', 'nav.settings'],
     ['/admin/audit', 'nav.audit'],
+    ['/admin/bridges', 'nav.bridges'],
 ];
+
+// How many analyzer results wait to be matched, checked on each page change
+// and when the unmatched page changes it.
+function useUnmatchedCount(pathname) {
+    const [count, setCount] = useState(0);
+    useEffect(() => {
+        let live = true;
+        const load = () => fetchUnmatchedCount().then((n) => live && setCount(n), () => {});
+        load();
+        window.addEventListener('scopex:unmatched', load);
+        return () => {
+            live = false;
+            window.removeEventListener('scopex:unmatched', load);
+        };
+    }, [pathname]);
+    return count;
+}
 
 function AdminMenu({ active }) {
     const [open, setOpen] = useState(false);

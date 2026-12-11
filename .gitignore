@@ -30,3 +30,6 @@ yarn-error.log*
 
 # compiled workspace packages (npm run build)
 packages/*/dist
+
+# Lab bridge identity and queue (secrets and patient data)
+bridge-data/

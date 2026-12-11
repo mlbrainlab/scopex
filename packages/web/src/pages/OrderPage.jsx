@@ -55,7 +55,7 @@ export default function OrderPage() {
         try {
             if (action === 'collect') await collectSpecimen(specimen._id);
             if (action === 'receive') await receiveSpecimen(specimen._id);
-            notify(t(`specimen.${action}ed`, { barcode: printedBarcode(specimen.barcode) }));
+            notify(t(action === 'receive' ? 'specimen.received' : 'specimen.collected', { barcode: printedBarcode(specimen.barcode) }));
             load();
         } catch (err) {
             notify(errorMessage(err, t('common.failed')), 'error');
@@ -351,6 +351,7 @@ function ResultProgress({ report, specimen }) {
     const lines = [
         !report && specimen?.status !== 'received' && t(specimen?.status === 'rejected' ? 'results.specimenRejectedShort' : 'results.waitingForSpecimen'),
         v && v.n > 1 && t('results.version', { n: v.n }),
+        v?.source?.kind === 'instrument' && v.source.instrument && t('results.fromInstrument', { name: v.source.instrument }),
         v?.submittedAt &&
             (v.source?.kind === 'historical' ? t('results.importedBy', { name: v.enteredBy?.name ?? '—' }) : t('results.enteredBy', { name: v.enteredBy?.name ?? '—', when: formatDateTime(v.submittedAt) })),
         released && t('results.verifiedBy', { name: released.verifiedBy?.name ?? '—', when: (released.source?.kind === 'historical' ? formatDate : formatDateTime)(released.verifiedAt) }),

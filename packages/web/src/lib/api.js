@@ -153,3 +153,25 @@ export function normalizeSubmission(s, index) {
 export const fetchMe = () => http.get('/me').then((r) => r.data);
 export const resetTwoFactor = (userId) => http.post(`/users/${encodeURIComponent(userId)}/reset-2fa`).then(() => undefined);
 export const verifyAuditLog = () => http.post('/audit/verify').then((r) => r.data);
+
+// ---------- Lab bridge, instruments, messages ----------
+
+export const fetchBridges = () => http.get('/bridges').then((r) => r.data);
+export const createBridge = (name) => http.post('/bridges', { name }).then((r) => r.data);
+export const newPairingCode = (id) => http.post(`/bridges/${encodeURIComponent(id)}/pairing`).then((r) => r.data);
+export const revokeBridge = (id) => http.post(`/bridges/${encodeURIComponent(id)}/revoke`).then((r) => r.data);
+
+export const fetchInstruments = () => http.get('/instruments').then((r) => r.data);
+export const createInstrument = (body) => http.post('/instruments', body).then((r) => r.data);
+export const updateInstrument = (id, body) => http.put(`/instruments/${encodeURIComponent(id)}`, body).then((r) => r.data);
+
+export const fetchMessages = (params) => http.get('/messages', { params }).then((r) => r.data);
+export const fetchMessage = (id) => http.get(`/messages/${encodeURIComponent(id)}`).then((r) => r.data);
+export const fetchMessageRaw = (id) => http.get(`/messages/${encodeURIComponent(id)}/raw`).then((r) => r.data.raw);
+
+export const fetchUnmatched = (status = 'open') => http.get('/unmatched', { params: { status } }).then((r) => r.data);
+export const fetchUnmatchedCount = () => http.get('/unmatched/count').then((r) => r.data.open);
+const unmatchedAction = (id, action, body = {}) => http.post(`/unmatched/${encodeURIComponent(id)}/${action}`, body).then((r) => r.data);
+export const reprocessUnmatched = (id) => unmatchedAction(id, 'reprocess');
+export const assignUnmatched = (id, accession) => unmatchedAction(id, 'assign', { accession });
+export const discardUnmatched = (id, reason) => unmatchedAction(id, 'discard', { reason });

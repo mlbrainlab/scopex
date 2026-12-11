@@ -30,7 +30,7 @@ Lab bridge (Node service) ──────────────┘   push: 
 - **Docker Compose is the reference install** (a lab server or any cloud). Vercel with MongoDB Atlas is also supported.
 - **The API never holds a socket to lab devices.** Anything outbound to the lab or an EMR is an **outbox job** that the bridge leases and acknowledges. This works the same whether the API runs on Vercel, in the cloud, or in the lab, where the bridge can be another container in the same Compose file.
 - **The bridge acknowledges analyzers and EMRs only after writing to its local queue**, so it works through internet outages.
-- **Idempotency keys come from message content.** For HL7 that is the sender plus MSH-10; for ASTM it is the instrument, specimen, test and time. Replays never duplicate results.
+- **Idempotency keys come from message content.** For HL7 that is the sender (MSH-3 and MSH-4), the control ID (MSH-10) and the send time (MSH-7); for ASTM it is the instrument, a hash of the records and the header time. Replays never duplicate results. Each pushed message also carries the bridge's own queue ID, so a push retried after a lost response returns the stored outcome.
 - **No reliance on platform cron.** Expired outbox leases are reclaimed when the bridge pulls.
 
 ## Standing decisions
@@ -66,6 +66,16 @@ Lab bridge (Node service) ──────────────┘   push: 
   - **Historical records** from an old system. These are admin-only and released directly, marked "Imported record" with the original verifier. The source file is kept with a hash the server worked out, dates are the collection day at noon in the lab's timezone, and a flag the file didn't give is worked out and marked as such. They are left out of the dashboard and hidden from the worklist unless asked for.
 - **Historical records are not exported** by the HL7, FHIR or file interfaces unless an admin turns that on in lab settings (`exportHistorical`, off by default). The switch is audited. Every Phase 5 and 6 output must check it: an order with `source: 'historical'` goes out only when it is on.
 - **HL7 messages are recorded once.** A `Message` is keyed by sender (MSH-3 and MSH-4), control ID (MSH-10) and send time (MSH-7). A replay is skipped; the same key with a different body is refused for someone to look at. Phase 5's MLLP listener uses the same model.
+- **Lab bridge (Phase 4).**
+  - **Pairing:** an admin adds a bridge and gets a one-time code (hashed, 15 minutes). The bridge makes an Ed25519 key pair and sends the public key with the code; Scopex stores only public keys.
+  - **Every bridge request is signed** over method, path, timestamp, nonce and the body's SHA-256, checked against the raw bytes before parsing, with ±5 minutes of clock skew and nonces never reused. `/api/v1/bridge` is mounted before the app's JSON parser.
+  - **The bridge's queue** is `node:sqlite` (WAL, `synchronous=FULL`). An analyzer gets its ACK only after the queue write; if that fails it gets AR, and the analyzer resends. Delivered messages lose their text after `RETENTION_DAYS` (7).
+  - **The bridge polls** every 10 seconds (heartbeat, configuration), about 8,600 small calls a day. Configuration is cached, so the bridge starts and runs without Scopex.
+  - **Messages from instruments are recorded on arrival**, because the analyzer has already been answered, then matched. Results that can't go to an order (no order, specimen not received, report already submitted, unknown code, unit mismatch, wrong patient) become **unmatched results**, which anyone can retry, send to an order by hand (the patient check still applies) or discard with a reason.
+  - **Results land per instrument**, as a draft (default) or straight to review. Preliminary or incomplete results always stay drafts. The analyzer counts as the person who entered them, so any verifier can verify them. Units must match the catalogue. A rerun into a draft overwrites that result; after submission it goes to unmatched.
+  - **QC samples** (by sample-ID prefix) are stored and never matched to a patient.
+  - **The raw message text is admin only**, and opening it is audited. One audit row per push, with counts, never values.
+  - **HL7 analyzer host queries** (IHE LAW QBP^Q11) come in Phase 5 with the order messages; ASTM host queries in Phase 4b.
 - **Imports never overwrite silently.** Imports merge into a draft and never blank values the file doesn't have. A row is skipped if the report changed since the preview. A row, order or message is recorded as done only when it imported successfully, so a failed one can be retried.
 
 ## Phases
@@ -76,7 +86,7 @@ Lab bridge (Node service) ──────────────┘   push: 
 | 1 Foundation | Login, roles, audit log, storage adapter, single API, Docker Compose | Done |
 | 2 Core LIS | 2a: catalogue, patients, orders, specimen barcodes and browser label printing. 2b: result entry, review → verify → release, corrections, printable patient report. 2c: two-factor sign-in, tamper-evident audit log | Done |
 | 3 Imports + monorepo | 3a: workspaces and TypeScript with a `shared` package. 3b: CSV/XLSX mapping wizard for results and bulk orders, PDF attachments. 3c: HL7 file import, historical records | Done |
-| 4 Bridge + analyzers | Bridge service (also a Compose service), ASTM/HL7 drivers, simulator, ZPL label printing, instruments and message-log pages | |
+| 4 Bridge + analyzers | 4a: bridge service (also a Compose service), pairing and signed requests, HL7/MLLP analyzers, simulator, instruments, message log and unmatched results. 4b: ASTM over TCP and serial, host query. 4c: ZPL label printing | 4a done |
 | 5 EMR interface | ORM/OML in, ORU^R01 out with ACK, retry and dead-letter handling; file/SFTP export; resend | |
 | 6 FHIR R4 | Patient, ServiceRequest, DiagnosticReport and Observation read and search; SMART backend auth | |
 | 7 Release readiness | Backup/restore docs, monitoring hooks, load test, validation toolkit, v1.0 release | |
@@ -109,8 +119,7 @@ Built up over Phases 2–5:
 
 ## Open items for later phases
 
-- **Bridge polling interval**: a trade-off between the number of API calls and how fresh the analyzer's order cache is.
-- **Analyzer profiles**: the community adds per-instrument driver profiles in `docs/instruments/`; the simulator covers development.
+- **Analyzer profiles**: the community adds per-instrument profiles in [`docs/instruments/`](instruments/README.md); the simulator covers development.
 - **Validation toolkit (Phase 7)**: Scopex can't be certified on a lab's behalf, so it ships what labs need to validate their own install:
   - the audit trail;
   - e-signatures on verification;

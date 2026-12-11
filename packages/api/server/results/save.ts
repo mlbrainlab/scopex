@@ -8,10 +8,13 @@ import { buildValues } from './entry.js';
 import { refreshOrderStatus } from '../orders/status.ts';
 import { Problem, changed, type Actor } from '../problem.ts';
 
-export type ResultSourceKind = 'manual' | 'import' | 'hl7' | 'historical';
+export type ResultSourceKind = 'manual' | 'import' | 'hl7' | 'historical' | 'instrument';
 export interface ResultSource {
     kind: ResultSourceKind;
+    // The import batch, or for an analyzer the message.
     batch?: string;
+    // The analyzer's name, for "from <analyzer>" beside the results.
+    instrument?: string;
 }
 type RawValues = Record<string, string | number | null>;
 

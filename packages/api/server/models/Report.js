@@ -44,8 +44,9 @@ const VersionSchema = new mongoose.Schema(
         verifiedAt: Date,
         correctionReason: String,
         reviewNotes: [{ _id: false, by: actor, at: Date, comment: String }],
-        // Where the values came from when not typed in: an import batch, a message.
-        source: { _id: false, kind: String, batch: String },
+        // Where the values came from when not typed in: an import batch, or
+        // an analyzer's message (with the analyzer's name).
+        source: { _id: false, kind: String, batch: String, instrument: String },
         createdAt: { type: Date, default: Date.now },
     },
     { _id: false },

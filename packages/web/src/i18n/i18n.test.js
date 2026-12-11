@@ -46,6 +46,11 @@ test('keys built at runtime exist for every value', () => {
         'import.dateFormat': ['YYYY-MM-DD', 'DD/MM/YYYY', 'MM/DD/YYYY'],
         'import.fileError': ['unsupported', 'unreadable', 'empty'],
         'import.patient': ['new', 'existing'],
+        connection: ['connected', 'listening', 'connecting', 'disconnected', 'error', 'unsupported', 'unknown'],
+        messageStatus: ['matched', 'imported', 'resolved', 'partial', 'unmatched', 'received', 'qc', 'duplicate', 'error'],
+        'unmatched.status': ['open', 'resolved', 'discarded'],
+        'instruments.kind': ['tcp-server', 'tcp-client', 'tcp-server.help', 'tcp-client.help'],
+        'instruments.mode': ['draft', 'review', 'draft.help', 'review.help'],
         'audit.problem': ['edited', 'link', 'missing', 'repeated', 'start', 'earlier', 'unchained', 'expected_changed', 'expected_missing'],
     };
     for (const [prefix, values] of Object.entries(families)) for (const v of values) expect(en, `${prefix}.${v}`).toHaveProperty([`${prefix}.${v}`]);

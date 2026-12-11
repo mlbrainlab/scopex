@@ -43,6 +43,31 @@ services:
       - uploads:/data/uploads
     restart: unless-stopped
 
+  # The lab bridge, for a lab whose analyzers can reach this machine. It only
+  # starts with the "bridge" profile; see docs/install-bridge.md:
+  #   docker compose run --rm bridge pair --code XXXX-XXXX-XXXX
+  #   docker compose --profile bridge up -d
+  bridge:
+    build:
+      context: .
+      dockerfile: Dockerfile.bridge
+    image: scopex-bridge:local
+    profiles: ["bridge"]
+    environment:
+      SCOPEX_URL: ${SCOPEX_BRIDGE_URL:-http://app:4600}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - bridge-data:/data
+    ports:
+      # Analyzers that connect to the bridge use these ports (set each
+      # instrument's port in Scopex to one of them).
+      - "5100-5109:5100-5109"
+    # A serial (RS-232) analyzer, from Phase 4b on:
+    # devices:
+    #   - /dev/ttyUSB0:/dev/ttyUSB0
+    restart: unless-stopped
+
 volumes:
   mongo-data:
   uploads:
+  bridge-data:

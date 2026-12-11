@@ -1,0 +1,23 @@
+{
+  "name": "@scopex/bridge",
+  "version": "0.1.0",
+  "description": "Scopex lab bridge: connects analyzers and label printers to the Scopex API over outbound HTTPS",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    "./*": {
+      "source": "./src/*.ts",
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@scopex/shared": "0.1.0",
+    "pino": "^10.4.0",
+    "zod": "^4.6.7"
+  }
+}

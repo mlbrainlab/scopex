@@ -17,6 +17,7 @@ What works today:
 - Import from CSV or Excel: results for existing orders (matched by accession or barcode, merged into drafts) and new patients with orders in bulk, with a preview of every row before anything changes and a history of past imports ([sample files](docs/samples/))
 - Import HL7 v2 result files (ORU^R01): each message is matched to its order and patient, and a message already imported is never imported twice
 - Import historical records from an earlier system (admins): released as they were, marked "Imported record" on screen and in print, kept out of the dashboard, and not sent to other systems unless the lab turns that on
+- Analyzers connected through a lab bridge, a small service on the lab network ([install](docs/install-bridge.md)): HL7 v2 over TCP (MLLP), results matched to their orders as drafts or straight to review, a message log, and unmatched results to retry, assign or discard; an analyzer simulator for testing ([instrument profiles](docs/instruments/README.md))
 - PDF attachments on orders, such as referrals or an outside lab's report, listed on the patient report
 - Dashboard of tests ordered, results released and turnaround; old free-text reports stay read-only under "Legacy reports"
 - Two-factor sign-in (authenticator app plus backup codes), required for verifiers and admins
@@ -52,6 +53,7 @@ The web app and API run in Docker (the reference install) or on Vercel. Anything
 
 - **[Docker](docs/install-docker.md)** (recommended): Scopex and MongoDB on one machine, in the lab or in the cloud.
 - **[Vercel](docs/install-vercel.md)**: managed hosting with MongoDB Atlas and Vercel Blob.
+- **[Lab bridge](docs/install-bridge.md)**: for analyzers, on Linux (Docker or systemd) or Windows.
 
 ## Development
 
@@ -73,7 +75,8 @@ The repository is an npm workspace. Run every command from the repository root:
 |---|---|
 | `packages/api` | The Express API (`server/`) and its command-line scripts (`scripts/`). Docker and Vercel run the compiled copy in `dist/`. |
 | `packages/web` | The React app (`src/`), built with Vite. |
-| `packages/shared` | TypeScript shared by the API and the web app, such as result flagging. Development and tests read its source; `npm run build` compiles it to `dist/` for Docker and Vercel. |
+| `packages/shared` | TypeScript shared by the API, the web app and the bridge, such as result flagging, HL7 and the bridge contract. Development and tests read its source; `npm run build` compiles it to `dist/` for Docker and Vercel. |
+| `packages/bridge` | The lab bridge (`npm run bridge -- …`) and the analyzer simulator (`npm run simulate -- …`). |
 
 New code is written in strict TypeScript; existing JavaScript is converted when a change touches it.
 
