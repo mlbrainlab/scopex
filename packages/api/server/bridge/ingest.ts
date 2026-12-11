@@ -147,7 +147,8 @@ export async function ingest(bridge: { _id: Types.ObjectId }, pushed: PushedMess
                 parts = astmParts(message);
                 const k = astmKey(message, String(instrument._id));
                 ck = contentKey('in', k.key);
-                base = { sender: k.sender, controlId: k.key.controlId, sentAt: k.sentAt, type: 'ASTM' };
+                // ASTM has no control ID; the content key holds the records' hash.
+                base = { sender: k.sender, sentAt: k.sentAt, type: 'ASTM' };
             } else {
                 const msg = parseMessage(pushed.raw);
                 text = msg.text;

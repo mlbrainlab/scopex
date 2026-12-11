@@ -800,6 +800,7 @@ textarea.input {
     margin: 2px 0 0;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
 }
 
 .form-section {
@@ -2482,6 +2483,14 @@ progress {
         justify-content: flex-start;
         flex-wrap: wrap;
         margin-top: 6px;
+    }
+    .code-map.table-cards tbody tr {
+        padding: 10px 0;
+    }
+    .code-map.table-cards td > .input,
+    .code-map.table-cards td > .select {
+        flex: 1 1 140px;
+        min-width: 0;
     }
 }
 .input.input-date {

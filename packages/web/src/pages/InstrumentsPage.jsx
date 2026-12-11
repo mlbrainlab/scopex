@@ -601,7 +601,7 @@ function InstrumentDrawer({ instrument, onClose, onSaved }) {
           </h3>
           <p className="muted small">{t("instruments.codeMapHelp")}</p>
           {form.codeMap.length > 0 && (
-            <table className="table code-map">
+            <table className="table code-map table-cards">
               <thead>
                 <tr>
                   <th scope="col">{t("instruments.code")}</th>
@@ -619,7 +619,7 @@ function InstrumentDrawer({ instrument, onClose, onSaved }) {
                   const panel = panels.find((p) => p.code === row.panel);
                   return (
                     <tr key={i}>
-                      <td>
+                      <td data-label={t("instruments.code")}>
                         <input
                           className="input mono"
                           value={row.code}
@@ -628,7 +628,7 @@ function InstrumentDrawer({ instrument, onClose, onSaved }) {
                           maxLength={80}
                         />
                       </td>
-                      <td>
+                      <td data-label={t("instruments.test")}>
                         <select
                           className="select"
                           value={row.panel}
@@ -643,7 +643,7 @@ function InstrumentDrawer({ instrument, onClose, onSaved }) {
                           ))}
                         </select>
                       </td>
-                      <td>
+                      <td data-label={t("instruments.result")}>
                         <select
                           className="select"
                           value={row.analyte}

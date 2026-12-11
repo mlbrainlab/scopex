@@ -319,10 +319,12 @@ function MessageDetail({ id }) {
             <dt>{t("messages.type")}</dt>
             <dd className="mono">{m.type || "—"}</dd>
           </div>
-          <div>
-            <dt>{t("messages.controlId")}</dt>
-            <dd className="mono">{m.controlId || "—"}</dd>
-          </div>
+          {m.protocol !== "astm" && (
+            <div>
+              <dt>{t("messages.controlId")}</dt>
+              <dd className="mono">{m.controlId || "—"}</dd>
+            </div>
+          )}
           <div>
             <dt>{t("messages.sender")}</dt>
             <dd className="mono">{m.sender || "—"}</dd>
