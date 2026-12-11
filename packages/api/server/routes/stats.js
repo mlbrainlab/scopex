@@ -39,7 +39,7 @@ export function isoLabDay(date, timeZone) {
     return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 }
 
-const addDays = (day, n) => {
+export const addDays = (day, n) => {
     const [y, m, d] = day.split('-').map(Number);
     return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 };

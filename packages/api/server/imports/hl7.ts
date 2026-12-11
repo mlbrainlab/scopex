@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { Hl7Error, components, hl7Date, parseMessage, repetitions, text, value, type Encoding, type Message as Hl7Message, type Segment } from '@scopex/shared/hl7/message';
-import Message from '../models/Message.ts';
+import Message, { contentKey } from '../models/Message.ts';
 import { fail, refused, rowNumbers, skip, type Context, type ItemOutcome, type Note } from './common.ts';
 import { importResults, type ResultTarget } from './results.ts';
 
@@ -25,13 +25,13 @@ const FINAL = new Set(['F', 'C', '']);
 const PRELIMINARY = new Set(['P', 'R', 'S']);
 const NO_RESULT: Record<string, string> = { X: 'can’t be obtained', D: 'deleted', W: 'wrong patient or posted in error', I: 'pending', N: 'not asked for', U: 'unknown status' };
 
-interface Part {
+export interface Part {
     target: ResultTarget;
     notes: Note[];
 }
 
 // The message's identity for spotting a repeat.
-function keyOf(msg: Hl7Message, enc: Encoding) {
+export function keyOf(msg: Hl7Message, enc: Encoding) {
     const msh = msg.segments[0];
     const controlId = value(msh, 10, enc).trim();
     if (!controlId) throw fail('no_control_id', 'The message has no control ID (MSH-10), so a repeat couldn’t be recognised');
@@ -83,7 +83,7 @@ function resultText(obx: Segment, enc: Encoding, code: string): string {
 }
 
 // One part per order: the OBR groups that name the same order.
-function partsOf(msg: Hl7Message, enc: Encoding): Part[] {
+export function partsOf(msg: Hl7Message, enc: Encoding): Part[] {
     const pid = msg.segments.find((s) => s.name === 'PID');
     const patient = patientOf(pid, enc);
     const parts = new Map<string, Part>();
@@ -146,7 +146,7 @@ export async function importHl7Item(item: Hl7Item, ctx: Context): Promise<ItemOu
         if (kind !== 'ORU' || event !== 'R01') throw fail('not_oru', `Only result messages (ORU^R01) can be imported; this is ${[kind, event].filter(Boolean).join('^') || 'not marked'}`);
         const key = keyOf(msg, enc);
         const sha256 = hashOf(msg.text);
-        const seen = await Message.findOne({ direction: 'in', ...key }, { sha256: 1 }).lean();
+        const seen = await Message.findOne({ contentKey: contentKey('in', key) }, { sha256: 1 }).lean();
         if (seen?.sha256 === sha256) throw skip('duplicate_message', 'This message was already imported');
         if (seen) throw fail('message_differs', 'A different message with the same sender, control ID and time was already imported. Ask the sender which one is right.');
 
@@ -171,7 +171,7 @@ export async function importHl7Item(item: Hl7Item, ctx: Context): Promise<ItemOu
         const combined = combine(rows, outcomes, ctx.dryRun);
         if (!ctx.dryRun && combined.status === 'imported') {
             try {
-                await Message.create({ direction: 'in', channel: 'file', ...key, type: 'ORU^R01', sha256, raw: msg.text, batch: ctx.batch, accessions: combined.accession ? [combined.accession] : [] });
+                await Message.create({ direction: 'in', channel: 'file', ...key, contentKey: contentKey('in', key), type: 'ORU^R01', sha256, raw: msg.text, batch: ctx.batch, accessions: combined.accession ? [combined.accession] : [] });
             } catch (err) {
                 // The same message twice in one file: the first is kept.
                 if ((err as { code?: number }).code !== 11000) throw err;

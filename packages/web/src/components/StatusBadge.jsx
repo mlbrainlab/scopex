@@ -17,6 +17,28 @@ const TONES = {
     released: 'good',
 };
 
+// Analyzer messages (the message log) and instrument connections.
+export const MESSAGE_TONES = {
+    matched: 'good',
+    imported: 'good',
+    resolved: 'good',
+    partial: 'pending',
+    unmatched: 'danger',
+    received: 'info',
+    qc: 'neutral',
+    duplicate: 'neutral',
+    error: 'danger',
+};
+export const CONNECTION_TONES = {
+    connected: 'good',
+    listening: 'info',
+    connecting: 'pending',
+    disconnected: 'neutral',
+    error: 'danger',
+    unsupported: 'neutral',
+    unknown: 'neutral',
+};
+
 const ICONS = {
     pending: (
         <>
@@ -30,14 +52,15 @@ const ICONS = {
     neutral: <path d="M6 12h12" />,
 };
 
-export default function StatusBadge({ status }) {
-    const tone = TONES[status] ?? 'neutral';
+// `prefix` and `tones` pick another family of statuses: messageStatus, connection.
+export default function StatusBadge({ status, prefix = 'status', tones = TONES }) {
+    const tone = tones[status] ?? 'neutral';
     return (
         <span className={`status status-${tone}`}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 {ICONS[tone]}
             </svg>
-            {t(`status.${status}`)}
+            {t(`${prefix}.${status}`)}
         </span>
     );
 }

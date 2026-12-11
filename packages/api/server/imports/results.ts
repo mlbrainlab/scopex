@@ -97,7 +97,16 @@ export async function importResultItem(item: ResultItem, ctx: Context): Promise<
 // Saves one order's results: the order found, the patient checked, every
 // result matched to the catalogue, then each test merged into its draft.
 // A test with a preliminary result is never submitted for review.
-export async function importResults(item: ResultTarget, ctx: Context, sourceKind: ResultSourceKind): Promise<ItemOutcome> {
+//
+// Files are previewed first and imported only into the revisions the preview
+// saw (item.revs). An analyzer's results have no preview: with `live`, each
+// test is saved into the revision this call just read.
+export async function importResults(
+    item: ResultTarget,
+    ctx: Context,
+    sourceKind: ResultSourceKind,
+    { live = false, instrument }: { live?: boolean; instrument?: string } = {},
+): Promise<ItemOutcome> {
     const { rows } = item;
     let accession: string | undefined;
     try {
@@ -140,16 +149,16 @@ export async function importResults(item: ResultTarget, ctx: Context, sourceKind
         const plans = [];
         for (const [code, values] of byPanel) {
             // The import itself only applies to the revision the preview saw.
-            const save = (dryRun: boolean) =>
+            const save = (dryRun: boolean, previewRev?: number) =>
                 saveResults({
                     accession: order.accession,
                     code,
                     values,
                     mode: 'merge',
-                    rev: dryRun ? undefined : (item.revs?.[code] ?? -1),
+                    rev: dryRun ? undefined : live ? previewRev : (item.revs?.[code] ?? -1),
                     submit: ctx.options.submit && !preliminary.has(code),
                     actor: ctx.actor,
-                    source: { kind: sourceKind, batch: ctx.batch },
+                    source: { kind: sourceKind, batch: ctx.batch, ...(instrument ? { instrument } : {}) },
                     dryRun,
                 });
             plans.push({ code, values, save, preview: await save(true) });
@@ -174,7 +183,7 @@ export async function importResults(item: ResultTarget, ctx: Context, sourceKind
         const done: string[] = [];
         try {
             for (const p of plans) {
-                await p.save(false);
+                await p.save(false, p.preview.rev);
                 done.push(p.code);
             }
         } catch (err) {

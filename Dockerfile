@@ -2,7 +2,9 @@
 
 # The repository is an npm workspace: packages/shared (TypeScript, compiled to
 # dist/), packages/api (the Express API) and packages/web (the React app).
-# Every stage installs from the one root package-lock.json.
+# Every stage installs from the one root package-lock.json. The lab bridge
+# (packages/bridge) has its own image, Dockerfile.bridge; only its
+# package.json is copied here, because npm needs every workspace listed.
 
 # 1. Build: compile packages/shared and packages/api to dist/, and build the
 # web app into /app/build.
@@ -12,11 +14,12 @@ COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/api/package.json packages/api/
 COPY packages/web/package.json packages/web/
+COPY packages/bridge/package.json packages/bridge/
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY packages/shared packages/shared
 COPY packages/api packages/api
 COPY packages/web packages/web
-RUN npm run build
+RUN npm run build -w @scopex/shared && npm run build -w @scopex/api && npm run build -w @scopex/web
 
 # 2. Production dependencies only.
 FROM node:24-alpine AS deps
@@ -25,6 +28,7 @@ COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/api/package.json packages/api/
 COPY packages/web/package.json packages/web/
+COPY packages/bridge/package.json packages/bridge/
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
 # 3. Runtime: the compiled API (packages/api/dist) serves the built web app too.

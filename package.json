@@ -12,19 +12,24 @@
   "workspaces": [
     "packages/shared",
     "packages/api",
-    "packages/web"
+    "packages/web",
+    "packages/bridge"
   ],
   "scripts": {
     "dev": "npm run dev -w @scopex/web --",
     "server": "node --conditions=source --watch packages/api/server.js",
     "start": "node packages/api/dist/server.js",
-    "build": "npm run build -w @scopex/shared && npm run build -w @scopex/api && npm run build -w @scopex/web",
+    "build": "npm run build -w @scopex/shared && npm run build -w @scopex/api && npm run build -w @scopex/web && npm run build -w @scopex/bridge",
     "preview": "npm run preview -w @scopex/web --",
     "test": "vitest run",
-    "typecheck": "tsc -p packages/shared && tsc -p packages/api && tsc -p packages/web",
+    "typecheck": "tsc -p packages/shared && tsc -p packages/api && tsc -p packages/web && tsc -p packages/bridge",
     "create-admin": "node --conditions=source packages/api/scripts/create-admin.js",
     "audit:verify": "node --conditions=source packages/api/scripts/verify-audit.js",
     "reset-2fa": "node --conditions=source packages/api/scripts/reset-2fa.js",
+    "bridge": "node --conditions=source packages/bridge/src/cli.ts",
+    "build:bridge": "npm run build -w @scopex/shared && npm run build -w @scopex/bridge",
+    "bridge:start": "node packages/bridge/dist/cli.js",
+    "simulate": "node --conditions=source packages/bridge/src/simulate.ts",
     "vercel-build": "npm run build"
   },
   "engines": {

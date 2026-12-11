@@ -20,6 +20,11 @@ import { reportsRouter } from './routes/reports.js';
 import { importsRouter } from './routes/imports.ts';
 import { orderAttachmentsRouter } from './routes/orderAttachments.ts';
 import { statsRouter } from './routes/stats.js';
+import { bridgeApiRouter } from './routes/bridgeApi.ts';
+import { bridgesRouter } from './routes/bridges.ts';
+import { instrumentsRouter } from './routes/instruments.ts';
+import { messagesRouter } from './routes/messages.ts';
+import { unmatchedRouter } from './routes/unmatched.ts';
 import { auditRouter } from './routes/audit.js';
 import { meRouter, usersRouter } from './routes/users.js';
 import { createStorage } from './storage/index.js';
@@ -76,6 +81,10 @@ export function createApp({ storage = createStorage(), serveStatic = config.serv
         }
     });
 
+    // The lab bridge signs its requests over the exact bytes sent, so its
+    // routes read the body themselves, before the JSON parser below.
+    app.use('/api/v1/bridge', bridgeApiRouter());
+
     app.use('/api', express.json({ limit: '1mb' }), loadSession);
     app.use('/api/v1/submissions', submissionsRouter());
     app.use('/api/v1/attachments', attachmentsRouter({ storage }));
@@ -88,6 +97,10 @@ export function createApp({ storage = createStorage(), serveStatic = config.serv
     app.use('/api/v1/reports', reportsRouter());
     app.use('/api/v1/imports', importsRouter({ storage }));
     app.use('/api/v1/stats', statsRouter());
+    app.use('/api/v1/bridges', bridgesRouter());
+    app.use('/api/v1/instruments', instrumentsRouter());
+    app.use('/api/v1/messages', messagesRouter());
+    app.use('/api/v1/unmatched', unmatchedRouter());
     app.use('/api/v1/audit', auditRouter());
     app.use('/api/v1/me', meRouter());
     app.use('/api/v1/users', usersRouter());

@@ -1,5 +1,7 @@
 import mongoose from 'mongoose';
 import { config } from './config.js';
+import { migrateMessages } from './models/Message.ts';
+import { logger } from './logger.js';
 
 // One connection per process. On serverless platforms the module stays warm
 // between requests, so the cached promise is reused.
@@ -19,13 +21,25 @@ const watchCommands = (client) => {
     for (const done of ['commandSucceeded', 'commandFailed']) client.on(done, () => (inFlight = Math.max(0, inFlight - 1)));
 };
 
+// Changes to stored data that later versions need, run once per process
+// before any request. Each one is safe to run again, so a failure is logged
+// and tried again at the next start rather than keeping Scopex down.
+async function migrate() {
+    try {
+        await migrateMessages();
+    } catch (err) {
+        logger.error({ err }, 'message migration failed; it runs again at the next start');
+    }
+}
+
 export function connectDb(uri = config.mongoUri) {
     if (!connecting) {
         connecting = mongoose
             .connect(uri, { serverSelectionTimeoutMS: 10_000, ...(settle ? { monitorCommands: true } : {}) })
-            .then((m) => {
+            .then(async (m) => {
                 inFlight = 0;
                 if (settle) watchCommands(m.connection.getClient());
+                await migrate();
                 return m;
             })
             .catch((err) => {
