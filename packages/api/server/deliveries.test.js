@@ -182,6 +182,8 @@ describe('results out', () => {
             const accession = await releasedEmrOrder('PL-200');
             const [d] = await leased();
             expect((await ack(d, { outcome: 'failed', text: 'no answer from the EMR in time' })).body.status).toBe('pending');
+            // The same answer again (its reply was lost) counts once.
+            expect((await ack(d, { outcome: 'failed', text: 'no answer from the EMR in time' })).body.status).toBe('pending');
             const waiting = await Delivery.findById(d.id).lean();
             expect(waiting).toMatchObject({ attempts: 1, reason: 'no_answer' });
             expect(waiting.notBefore.getTime()).toBeGreaterThan(Date.now() + 20_000);
@@ -198,6 +200,7 @@ describe('results out', () => {
             expect(list.body.map((x) => x.accession)).toContain(accession);
             expect((await agents.technician.post(`/api/v1/deliveries/${d.id}/resend`)).status).toBe(403);
             expect((await agents.admin.get('/api/v1/endpoints')).body.find((e) => e._id === emr._id).undelivered).toBe(1);
+            expect((await agents.technician.get('/api/v1/unmatched/count')).body.undelivered).toBe(1);
             const resent = await agents.admin.post(`/api/v1/deliveries/${d.id}/resend`);
             expect(resent.body.status).toBe('pending');
             const [third] = await leased();
@@ -297,9 +300,15 @@ describe('results out', () => {
         expect(value(msg.segments.find((s) => s.name === 'OBR'), 2, msg.encoding)).toBe('');
         await ack(d, { outcome: 'accepted' });
 
-        // Historical records only when the lab exports them.
+        // Historical records only when the lab exports them: also when
+        // already queued, and when sent again.
         await Order.updateOne({ accession: made.body.order.accession }, { $set: { source: 'historical' } });
         expect((await agents.admin.post(`/api/v1/orders/${made.body.order.accession}/send-results`)).body.code).toBe('historical');
+        await Delivery.create({ endpoint: folder.body._id, bridge: bridge.id, order: made.body.order._id, report: (await Delivery.findById(d.id).lean()).report, accession: made.body.order.accession, panel: 'CBC', version: 1 });
+        expect(await leased()).toEqual([]);
+        const blocked = await Delivery.findOne({ accession: made.body.order.accession, status: 'failed' }).lean();
+        expect(blocked.reason).toBe('historical');
+        expect((await agents.admin.post(`/api/v1/deliveries/${blocked._id}/resend`)).body.code).toBe('historical');
         await agents.admin.put(`/api/v1/endpoints/${folder.body._id}`).send({ name: 'Records export', bridge: bridge.id, active: false, resultsOut: { enabled: true, kind: 'file', folder: 'records/out', scope: 'all' } });
     });
 

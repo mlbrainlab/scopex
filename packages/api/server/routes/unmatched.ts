@@ -2,6 +2,7 @@ import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import Message from '../models/Message.ts';
+import Delivery from '../models/Delivery.ts';
 import { OPEN_PROBLEMS } from './endpoints.ts';
 import UnmatchedResult from '../models/UnmatchedResult.ts';
 import Instrument from '../models/Instrument.ts';
@@ -74,10 +75,14 @@ export function unmatchedRouter() {
     router.get(
         '/count',
         handle(async (_req, res) => {
-            // With the orders from EMRs that couldn't be used: both mean a
-            // tube or a result is waiting on someone.
-            const [open, emrOrders] = await Promise.all([UnmatchedResult.countDocuments({ status: 'open' }), Message.countDocuments(OPEN_PROBLEMS)]);
-            res.json({ open, emrOrders });
+            // With the orders from EMRs that couldn't be used, and results
+            // an EMR never got: each means something waits on someone.
+            const [open, emrOrders, undelivered] = await Promise.all([
+                UnmatchedResult.countDocuments({ status: 'open' }),
+                Message.countDocuments(OPEN_PROBLEMS),
+                Delivery.countDocuments({ status: { $in: ['failed', 'rejected'] } }),
+            ]);
+            res.json({ open, emrOrders, undelivered });
         }),
     );
 

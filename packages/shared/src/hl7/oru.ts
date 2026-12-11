@@ -60,7 +60,8 @@ function range(r: OruValue['refRange']): string {
 // TX for long text, ST otherwise.
 function typed(v: OruValue): [string, string] {
     if (v.type === 'numeric' && v.comparator && v.num != null) return ['SN', `${e(v.comparator)}^${v.num}`];
-    if (v.type === 'numeric' && v.num != null && /^-?\d+(\.\d+)?$/.test(String(v.value ?? '').trim())) return ['NM', String(v.value).trim()];
+    // As entered when it's plain; otherwise (a decimal comma) the number read from it.
+    if (v.type === 'numeric' && v.num != null) return ['NM', /^-?\d+(\.\d+)?$/.test(String(v.value ?? '').trim()) ? String(v.value).trim() : String(v.num)];
     return [v.type === 'longtext' ? 'TX' : 'ST', e(v.value)];
 }
 

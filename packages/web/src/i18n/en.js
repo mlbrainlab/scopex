@@ -906,6 +906,7 @@ export default {
     'unmatched.resolvedBy': 'Matched by {by} · {when}',
     'nav.interfaces': 'EMR interfaces',
     'nav.emrOrdersCount': { one: '{count} EMR order needs attention', other: '{count} EMR orders need attention' },
+    'nav.undeliveredCount': { one: 'results for {count} test didn’t reach an EMR', other: 'results for {count} tests didn’t reach an EMR' },
     'interfaces.title': 'EMR interfaces',
     'interfaces.lede': 'Hospital systems that send orders to Scopex through a lab bridge (HL7 ORM^O01 or OML^O21 over MLLP), and that get released results back (ORU^R01, over MLLP or as files).',
     'interfaces.add': 'Add EMR interface',

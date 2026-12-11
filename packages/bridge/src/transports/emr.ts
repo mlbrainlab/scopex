@@ -33,7 +33,7 @@ export function readAck(text: string, controlId: string): SendOutcome {
         return { outcome: 'failed', ackCode: '', text: 'The EMR answered with something that isn’t HL7' };
     }
     if (!msa || !enc) return { outcome: 'failed', ackCode: '', text: 'The EMR’s answer has no MSA segment' };
-    const code = value(msa, 1, enc).toUpperCase();
+    const code = value(msa, 1, enc).toUpperCase().slice(0, 10);
     const about = value(msa, 2, enc);
     const reason = value(msa, 3, enc).slice(0, 200);
     if (about !== controlId) return { outcome: 'failed', ackCode: code.slice(0, 2), text: 'The EMR answered about another message' };

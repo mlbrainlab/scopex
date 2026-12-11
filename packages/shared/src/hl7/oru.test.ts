@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { buildOru, type OruInput } from './oru.ts';
-import { parseMessage, value, components } from './message.ts';
+import { parseMessage, value, components, text } from './message.ts';
 
 // Synthetic data only.
 const base: OruInput = {
@@ -64,6 +64,24 @@ describe('ORU^R01 out', () => {
         expect([value(crp, 2, enc), components(crp, 5, enc), value(crp, 7, enc)]).toEqual(['SN', ['<', '5'], '<5']);
         // Delimiters in text are escaped, so they can't break the message.
         expect(value(seg('OBX', 2), 5, enc)).toBe('Target cells ^ seen | rare');
+    });
+
+    test('line breaks in comments and long text can’t end a segment; a decimal comma goes as a number', () => {
+        const msg = parseMessage(
+            buildOru({
+                ...base,
+                comment: 'Line one\rOBX|99|ST|X||injected\nLine three',
+                values: [
+                    { key: 'FILM', label: 'Film', type: 'longtext', value: 'Target cells seen.\r\nNo blasts.' },
+                    { key: 'HGB', label: 'Hemoglobin', type: 'numeric', value: '11,2', num: 11.2, unit: 'g/dL' },
+                ],
+            }),
+        );
+        expect(msg.segments.map((s) => s.name)).toEqual(['MSH', 'PID', 'ORC', 'OBR', 'NTE', 'OBX', 'OBX']);
+        const enc = msg.encoding;
+        expect(text(msg.segments[4], 3, enc)).toBe('Line one\nOBX|99|ST|X||injected\nLine three');
+        expect([value(msg.segments[5], 2, enc), text(msg.segments[5], 5, enc)]).toEqual(['TX', 'Target cells seen.\nNo blasts.']);
+        expect([value(msg.segments[6], 2, enc), value(msg.segments[6], 5, enc)]).toEqual(['NM', '11.2']);
     });
 
     test('a correction is marked C', () => {

@@ -42,6 +42,7 @@ const REASONS = {
     no_answer: 'The EMR didn’t answer properly',
     turned_off: 'The EMR interface was turned off, removed or moved to another bridge',
     not_released: 'These results are no longer released',
+    historical: 'Historical records aren’t sent: exporting them is off in lab settings',
 } as const;
 type Reason = keyof typeof REASONS;
 
@@ -50,6 +51,13 @@ type OrderLike = { _id: Types.ObjectId; accession: string; source?: string | nul
 const OPEN: ('pending' | 'leased' | 'failed' | 'rejected')[] = ['pending', 'leased', 'failed', 'rejected'];
 
 const newControlId = () => `SX${randomBytes(6).toString('hex').toUpperCase()}`;
+
+// Historical records go out only while the lab exports them: checked when
+// queued, again when sent, and when sent again.
+async function historicalBlocked(orderId: unknown) {
+    const order = await Order.findById(orderId, { source: 1 }).lean();
+    return order?.source === 'historical' && !(await getSettings()).exportHistorical;
+}
 
 // The interfaces an order's results go to: those that send results, for
 // every order or for the orders they sent. Historical records only when
@@ -184,6 +192,10 @@ async function payload(d: NonNullable<Awaited<ReturnType<typeof loadDelivery>>>,
         await fail(d, 'turned_off', 'failed', bridgeActor(bridge));
         return null;
     }
+    if (await historicalBlocked(d.order)) {
+        await fail(d, 'historical', 'failed', bridgeActor(bridge));
+        return null;
+    }
     const stored = async (messageId: unknown) => {
         const m = messageId ? await Message.findById(messageId, { raw: 1, controlId: 1 }).lean() : null;
         return m ? { controlId: String(m.controlId), raw: String(m.raw) } : null;
@@ -243,7 +255,9 @@ export async function ackDelivery(bridge: Bridge, id: string, ack: Required<Deli
         await audit({ actor, ip: undefined, action: 'delivery.done', entity: 'delivery', entityId: d._id, details: { panel: d.panel, version: d.version, ackCode: ack.ackCode } });
         return 'done';
     }
-    if (d.status !== 'leased' && d.status !== 'pending') return d.status ?? null;
+    // Only while it's leased: an answer repeated (its reply was lost) or
+    // late (the lease ran out) doesn't count twice.
+    if (d.status !== 'leased') return d.status ?? null;
     if (ack.outcome === 'rejected') {
         // The EMR's own words are kept for admins only.
         await fail(d, 'refused', 'rejected', actor, { ackCode: ack.ackCode, emrText: ack.text });
@@ -259,7 +273,7 @@ export async function ackDelivery(bridge: Bridge, id: string, ack: Required<Deli
     }
     const wait = Math.min(deliveryTimings.retryMs * 2 ** (failures - 1), deliveryTimings.maxRetryMs);
     const again = await Delivery.updateOne(
-        { _id: d._id, status: { $in: ['leased', 'pending'] } },
+        { _id: d._id, status: 'leased' },
         { $set: { status: 'pending', attempts, failures, reason: ack.unreachable ? 'unreachable' : 'no_answer', lastError: ack.text || REASONS.unreachable, notBefore: new Date(now.getTime() + wait) }, $unset: { leaseUntil: 1 } },
     );
     return again.modifiedCount ? 'pending' : (d.status ?? null);
@@ -274,6 +288,7 @@ export async function resendDelivery(id: string, actor: Actor) {
     if (d.status !== 'failed' && d.status !== 'rejected') throw new Problem(409, d.status ?? 'not_open', 'Only results that failed or were refused can be sent again');
     const newer = await Delivery.exists({ report: d.report, endpoint: d.endpoint, version: { $gt: d.version ?? 0 } });
     if (newer) throw new Problem(409, 'newer_version', 'A newer version of these results was queued; send that one');
+    if (await historicalBlocked(d.order)) throw new Problem(409, 'historical', REASONS.historical);
     await Delivery.updateOne(
         { _id: d._id, status: { $in: ['failed', 'rejected'] } },
         { $set: { status: 'pending', attempts: 0, failures: 0, queuedAt: new Date() }, $unset: { message: 1, controlId: 1, notBefore: 1, failedAt: 1, ackCode: 1, reason: 1, lastError: 1, emrText: 1 } },
@@ -286,10 +301,11 @@ export async function resendDelivery(id: string, actor: Actor) {
 // (after the EMR is back, or a cause was fixed). Ones with a newer version
 // queued are left: that version is what the EMR should have.
 export async function resendEndpoint(endpointId: string, actor: Actor) {
-    const open = await Delivery.find({ endpoint: endpointId, status: { $in: ['failed', 'rejected'] } }, { _id: 1, report: 1, version: 1 }).lean();
+    const open = await Delivery.find({ endpoint: endpointId, status: { $in: ['failed', 'rejected'] } }, { _id: 1, report: 1, version: 1, order: 1 }).lean();
     let sent = 0;
     for (const d of open) {
         if (await Delivery.exists({ report: d.report, endpoint: endpointId, version: { $gt: d.version ?? 0 } })) continue;
+        if (await historicalBlocked(d.order)) continue;
         const res = await Delivery.updateOne(
             { _id: d._id, status: { $in: ['failed', 'rejected'] } },
             { $set: { status: 'pending', attempts: 0, failures: 0, queuedAt: new Date() }, $unset: { message: 1, controlId: 1, notBefore: 1, failedAt: 1, ackCode: 1, reason: 1, lastError: 1, emrText: 1 } },
