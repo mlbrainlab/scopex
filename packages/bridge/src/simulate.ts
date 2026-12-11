@@ -1,10 +1,13 @@
 import { parseArgs } from 'node:util';
-import { astmOrdersIn, astmQuery, astmResults, astmTo, astmWhenConnected, bloodCount, oruMessage, sendTo, sendWhenConnected } from './simulator.ts';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { astmOrdersIn, fakePrinter, labelCount, astmQuery, astmResults, astmTo, astmWhenConnected, bloodCount, oruMessage, sendTo, sendWhenConnected } from './simulator.ts';
 
 // npm run simulate -- --connect localhost:5100 --sample 261211000101
 // npm run simulate -- --listen 6000 --sample 261211000101 --repeat
 // npm run simulate -- --astm --connect localhost:5101 --sample 261211000101
 // npm run simulate -- --astm --query --connect localhost:5101 --sample 261211000101
+// npm run simulate -- --printer 9100 --out ./printed
 //
 // Sends a synthetic blood count for each sample ID, as an analyzer would:
 // HL7 over MLLP, or ASTM with --astm. --connect: to a bridge listening for
@@ -12,7 +15,8 @@ import { astmOrdersIn, astmQuery, astmResults, astmTo, astmWhenConnected, bloodC
 // this analyzer (tcp-client). --qc sends a quality-control sample; --repeat
 // sends each message twice, as an analyzer does when it missed an
 // acknowledgement. --query (ASTM) asks which tests to run for the samples
-// instead, and prints the answer.
+// instead, and prints the answer. --printer runs a label printer on that
+// port instead: each job's ZPL is saved in --out (default ./printed).
 
 const { values } = parseArgs({
     options: {
@@ -24,8 +28,28 @@ const { values } = parseArgs({
         astm: { type: 'boolean', default: false },
         query: { type: 'boolean', default: false },
         sender: { type: 'string', default: 'SIMULATOR^LAB' },
+        printer: { type: 'string' },
+        out: { type: 'string', default: 'printed' },
+        host: { type: 'string', default: '0.0.0.0' },
     },
 });
+
+if (values.printer) {
+    const dir = path.resolve(values.out);
+    mkdirSync(dir, { recursive: true });
+    let n = 0;
+    await fakePrinter(
+        Number(values.printer),
+        (zpl) => {
+            const file = path.join(dir, `job-${Date.now()}-${++n}.zpl`);
+            writeFileSync(file, zpl);
+            console.log(`${labelCount(zpl)} label(s), ${Buffer.byteLength(zpl)} bytes → ${file}`);
+        },
+        values.host,
+    );
+    console.log(`Label printer listening on port ${values.printer}; saving jobs in ${dir}`);
+    await new Promise(() => {});
+}
 
 const qcId = `QC-${Date.now().toString().slice(-6)}`;
 const samples = [...values.sample, ...(values.qc ? [qcId] : [])];

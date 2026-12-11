@@ -161,6 +161,15 @@ export const createBridge = (name) => http.post('/bridges', { name }).then((r) =
 export const newPairingCode = (id) => http.post(`/bridges/${encodeURIComponent(id)}/pairing`).then((r) => r.data);
 export const revokeBridge = (id) => http.post(`/bridges/${encodeURIComponent(id)}/revoke`).then((r) => r.data);
 
+export const fetchPrinters = () => http.get('/printers').then((r) => r.data);
+export const createPrinter = (body) => http.post('/printers', body).then((r) => r.data);
+export const updatePrinter = (id, body) => http.put(`/printers/${encodeURIComponent(id)}`, body).then((r) => r.data);
+export const printOnPrinter = (id, specimens) => http.post(`/printers/${encodeURIComponent(id)}/print`, { specimens }).then((r) => r.data);
+export const fetchPrintJobs = (status) => http.get('/print-jobs', { params: status ? { status } : {} }).then((r) => r.data);
+export const fetchPrintJob = (id) => http.get(`/print-jobs/${encodeURIComponent(id)}`).then((r) => r.data);
+export const retryPrintJob = (id) => http.post(`/print-jobs/${encodeURIComponent(id)}/retry`).then((r) => r.data);
+export const cancelPrintJob = (id) => http.post(`/print-jobs/${encodeURIComponent(id)}/cancel`).then((r) => r.data);
+
 export const fetchInstruments = () => http.get('/instruments').then((r) => r.data);
 export const createInstrument = (body) => http.post('/instruments', body).then((r) => r.data);
 export const updateInstrument = (id, body) => http.put(`/instruments/${encodeURIComponent(id)}`, body).then((r) => r.data);

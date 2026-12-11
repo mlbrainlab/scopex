@@ -91,6 +91,7 @@ const ADMIN_LINKS = [
     ['/admin/settings', 'nav.settings'],
     ['/admin/audit', 'nav.audit'],
     ['/admin/bridges', 'nav.bridges'],
+    ['/admin/printers', 'nav.printers'],
 ];
 
 // How many analyzer results wait to be matched, checked on each page change

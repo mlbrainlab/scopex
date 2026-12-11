@@ -71,4 +71,20 @@ describe('pairing address', () => {
         expect(addressProblem('ftp://lab.example.org')).toMatch(/https/);
         expect(addressProblem('lab')).toMatch(/Not a web address/);
     });
+
+    test('print job outcomes wait until Scopex has heard, then go after a week', () => {
+        const at = new Date('2026-12-01T08:00:00Z');
+        queue.jobFinished('j1', true, '', at);
+        queue.jobFinished('j2', false, 'ECONNREFUSED', at);
+        expect(queue.unackedJobs().map((j) => j.id)).toEqual(['j1', 'j2']);
+        queue.jobAcked('j1');
+        expect(queue.jobResult('j1')).toEqual({ id: 'j1', ok: true, error: '', acked: true });
+        expect(queue.unackedJobs()).toEqual([{ id: 'j2', ok: false, error: 'ECONNREFUSED', acked: false }]);
+        // A retry that printed replaces the failure.
+        queue.jobFinished('j2', true, '', at);
+        expect(queue.jobResult('j2')).toMatchObject({ ok: true, error: '', acked: false });
+        queue.jobAcked('j2');
+        queue.purge(7, at.getTime() + 8 * 86_400_000);
+        expect(queue.jobResult('j1')).toBeNull();
+    });
 });

@@ -226,3 +226,28 @@ export async function astmWhenConnected(port: number, messages: string[], option
         server.close();
     }
 }
+
+// ---------- A label printer ----------
+
+// Plays a ZPL printer on its raw port: takes whatever arrives on each
+// connection and hands it over when the sender closes. Like a real one it
+// sends nothing back.
+export async function fakePrinter(port: number, onJob: (zpl: string) => void, host = '127.0.0.1'): Promise<net.Server> {
+    const server = net.createServer((socket) => {
+        const chunks: Buffer[] = [];
+        socket.on('data', (c) => chunks.push(c));
+        socket.on('end', () => {
+            onJob(Buffer.concat(chunks).toString('utf8'));
+            socket.end();
+        });
+        socket.on('error', () => {});
+    });
+    await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(port, host, resolve);
+    });
+    return server;
+}
+
+// How many labels a ZPL job holds.
+export const labelCount = (zpl: string) => zpl.match(/\^XA/g)?.length ?? 0;

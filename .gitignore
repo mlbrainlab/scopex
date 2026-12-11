@@ -33,3 +33,6 @@ packages/*/dist
 
 # Lab bridge identity and queue (secrets and patient data)
 bridge-data/
+
+# The simulator's label printer output (synthetic labels)
+printed/
