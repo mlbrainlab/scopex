@@ -178,12 +178,56 @@ describe("instruments", () => {
       name: "Hema 1",
       bridge: "b1",
       driver: "hl7",
+      hostQuery: false,
       transport: { kind: "tcp-server", host: "", port: 5100 },
       resultMode: "review",
       qcPrefixes: ["QC"],
       active: true,
       codeMap: [{ code: "HGB", panel: "CBC", analyte: "Hemoglobin" }],
     });
+  });
+});
+
+test("an ASTM analyzer on a serial port, answering host queries", async () => {
+  as("admin");
+  api.updateInstrument.mockResolvedValue(instrument);
+  renderAt("/instruments");
+  fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    within(dialog).queryByLabelText(/Answer host queries/),
+  ).not.toBeInTheDocument();
+  fireEvent.change(within(dialog).getByLabelText("Protocol"), {
+    target: { value: "astm" },
+  });
+  fireEvent.click(within(dialog).getByLabelText("Serial cable"));
+  expect(within(dialog).queryByLabelText("Port")).toHaveAttribute(
+    "placeholder",
+    "/dev/ttyUSB0",
+  );
+  fireEvent.change(within(dialog).getByLabelText("Port"), {
+    target: { value: "COM3" },
+  });
+  fireEvent.change(within(dialog).getByLabelText("Data bits"), {
+    target: { value: "7" },
+  });
+  fireEvent.change(within(dialog).getByLabelText("Parity"), {
+    target: { value: "even" },
+  });
+  fireEvent.click(within(dialog).getByLabelText(/Answer host queries/));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(api.updateInstrument).toHaveBeenCalled());
+  expect(api.updateInstrument.mock.calls.at(-1)[1]).toMatchObject({
+    driver: "astm",
+    hostQuery: true,
+    transport: {
+      kind: "serial",
+      path: "COM3",
+      baudRate: 9600,
+      dataBits: 7,
+      parity: "even",
+      stopBits: 1,
+    },
   });
 });
 

@@ -49,7 +49,9 @@ test('keys built at runtime exist for every value', () => {
         connection: ['connected', 'listening', 'connecting', 'disconnected', 'error', 'unsupported', 'unknown'],
         messageStatus: ['matched', 'imported', 'resolved', 'partial', 'unmatched', 'received', 'qc', 'duplicate', 'error'],
         'unmatched.status': ['open', 'resolved', 'discarded'],
-        'instruments.kind': ['tcp-server', 'tcp-client', 'tcp-server.help', 'tcp-client.help'],
+        'instruments.kind': ['tcp-server', 'tcp-client', 'serial', 'tcp-server.help', 'tcp-client.help', 'serial.help'],
+        'instruments.driver': ['hl7', 'astm'],
+        'instruments.parity': ['none', 'even', 'odd'],
         'instruments.mode': ['draft', 'review', 'draft.help', 'review.help'],
         'audit.problem': ['edited', 'link', 'missing', 'repeated', 'start', 'earlier', 'unchained', 'expected_changed', 'expected_missing'],
     };

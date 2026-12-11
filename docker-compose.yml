@@ -64,9 +64,12 @@ services:
       # Analyzers that connect to the bridge use these ports (set each
       # instrument's port in Scopex to one of them).
       - "5100-5109:5100-5109"
-    # A serial (RS-232) analyzer, from Phase 4b on:
+    # A serial (RS-232) analyzer: the device, and the group that owns it on
+    # the host (stat -c %g /dev/ttyUSB0). See docs/install-bridge.md.
     # devices:
     #   - /dev/ttyUSB0:/dev/ttyUSB0
+    # group_add:
+    #   - "20"
     restart: unless-stopped
 
 volumes:

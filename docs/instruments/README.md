@@ -6,7 +6,7 @@ Scopex ships one profile: the bundled **simulator**. Profiles for real analyzers
 
 ## Simulator (bundled)
 
-The simulator acts as an HL7 v2 analyzer and sends synthetic blood-count results.
+The simulator acts as an HL7 v2 analyzer, or with `--astm` as an ASTM analyzer, and sends synthetic blood-count results.
 
 | | |
 |---|---|
@@ -22,7 +22,25 @@ npm run simulate -- --connect 127.0.0.1:5100 --sample 261211-0001 --repeat   # e
 npm run simulate -- --listen 5200 --sample 261211-0002
 ```
 
-Scopex settings: driver HL7, "Analyzer connects to the bridge" on the port given, no analyzer codes needed when the catalogue has the LOINC codes.
+Scopex settings: protocol HL7, "Analyzer connects to the bridge" on the port given, no analyzer codes needed when the catalogue has the LOINC codes.
+
+### ASTM mode
+
+| | |
+|---|---|
+| Protocol | ASTM E1381 (link) and E1394 (records), LIS2-A2 style, over TCP |
+| Records | H, P, O, R…, L; one O record per sample |
+| Sample ID | O.3 (specimen ID) |
+| Test and result codes | `^^^CBC` in O.5; LOINC in R.3 (`^^^718-7`); units in ASCII (`10*9/L`) |
+| QC samples | `--qc`: action code `Q` in O.12 |
+| Host query | `--query`: a Q record for the samples (`^<sample ID>` in Q.3), and prints the tests in the answer |
+
+```bash
+npm run simulate -- --astm --connect 127.0.0.1:5101 --sample 261211-0001
+npm run simulate -- --astm --query --connect 127.0.0.1:5101 --sample 261211-0001
+```
+
+Scopex settings: protocol ASTM, "Analyzer connects to the bridge". For host query, tick **Answer host queries** and map the tests the simulator should run, for example code `CBC` to the whole Blood Test. `docs/samples/astm-results.txt` is an ASTM message as an analyzer sends it; its codes (`HGB`, `WBC`) need analyzer codes mapping them to Hemoglobin and White blood cells.
 
 ## Template
 
@@ -39,6 +57,7 @@ Tested with: software version …, Scopex version …, by <lab or person>.
 
 ## Messages
 - Where the sample ID is: OBR-3 / OBR-2 / SPM-2 / ASTM O-record field 3 …
+- Host query (ASTM): does it ask? Which codes does it expect in the answer?
 - Result codes the analyzer sends, and the catalogue analyte each maps to:
 
 | Analyzer code | Meaning | Catalogue test · result |

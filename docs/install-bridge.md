@@ -6,7 +6,7 @@ The lab bridge is a small service that runs on a computer in the lab. It talks t
 - **One bridge per site is usual.** It can serve several analyzers, each on its own port. A lab with analyzers in separate rooms or networks can run more than one bridge.
 - **Its identity is a key pair it makes when paired.** Scopex keeps only the public key, and every request the bridge makes is signed. Keep the bridge's data folder: it holds the private key and the queue.
 
-Phase 4a supports HL7 v2 analyzers over TCP (MLLP). ASTM and serial (RS-232) analyzers follow in Phase 4b.
+The bridge supports HL7 v2 analyzers over TCP (MLLP) and ASTM analyzers (E1381/E1394) over TCP or a serial (RS-232) cable. ASTM analyzers can also ask which tests to run for a tube (host query).
 
 ## 1. Add the bridge in Scopex
 
@@ -107,8 +107,38 @@ In Scopex, open **Instruments → Add instrument** and choose the bridge. For ea
 - **Results land** as a draft for a technician to check, or straight to review. Preliminary or incomplete results always stay drafts.
 - **Quality-control sample IDs** (for example `QC`) are kept in the message log and never matched to a patient.
 - **Analyzer codes** map the analyzer's own test and result codes to the catalogue, when they differ from the catalogue's codes and LOINC.
+- **Protocol**: HL7 v2 or ASTM, as the analyzer's LIS settings say.
+- **Serial cable** (ASTM): the port (`COM3` on Windows, `/dev/ttyUSB0` or `/dev/ttyS0` on Linux) and the speed, data bits, parity and stop bits from the analyzer's LIS screen. One instrument per port. See [Serial ports](#serial-ports).
+- **Answer host queries** (ASTM): the analyzer asks which tests to run when it reads a tube's barcode. The bridge asks Scopex, and if Scopex doesn't answer within 5 seconds, answers from its copy of the open orders. Only the tests in the instrument's **analyzer codes** are asked for, using the code mapped to the whole test, or else the result codes. A tube with no open order for those tests is answered "no order".
 
 The bridge picks up changes within about 10 seconds. The Instruments page shows each connection as the bridge reports it.
+
+## Serial ports
+
+**Windows:** the port is the COM number Device Manager shows for the cable or USB adapter.
+
+**Linux:** the port is usually `/dev/ttyUSB0` (a USB adapter) or `/dev/ttyS0` (a built-in port). `ls -l /dev/serial/by-id/` names adapters by model and serial number, and those names don't change when adapters are plugged in a different order. The user the bridge runs as must be in the group that owns the port (`dialout` on Debian and Ubuntu, `uucp` on Arch):
+
+```bash
+sudo usermod -aG dialout scopex
+```
+
+**Docker Compose:** pass the device to the bridge, and the group that owns it on the host. In `docker-compose.yml`, under `bridge`:
+
+```yaml
+    devices:
+      - /dev/ttyUSB0:/dev/ttyUSB0
+    group_add:
+      - "20"   # the group ID that owns the port on the host: stat -c %g /dev/ttyUSB0
+```
+
+Then `docker compose --profile bridge up -d` again. A USB adapter that is unplugged and plugged back in may come back under another name; the `/dev/serial/by-id/` name avoids that.
+
+The bridge opens the port again every 5 seconds while it can't. The Instruments page shows the reason, such as a wrong port name or a missing permission.
+
+## Host query and the bridge's copy of orders
+
+For instruments that answer host queries, the bridge keeps a copy of the open orders it may be asked about: orders with a specimen collected or received in the last 7 days, for the tests in those instruments' analyzer codes. For each it keeps the barcode and accession, the tests, the priority, and the patient's MRN, name, date of birth and sex. That is what the analyzer needs, and nothing more. The copy is replaced whenever the orders change, nothing in it is older than 7 days, and it is deleted when no instrument on the bridge uses host query. Each fetch is recorded in the audit log, with the number of orders only. Treat the bridge computer as holding patient data: keep it in the lab, with its disk encrypted where you can.
 
 ## Checking it works
 
@@ -116,6 +146,13 @@ The repository includes an analyzer simulator, which sends synthetic results:
 
 ```bash
 npm run simulate -- --connect 127.0.0.1:5100 --sample 261211-0001
+```
+
+For an ASTM analyzer, add `--astm`; with `--query` it asks which tests to run instead, and prints the answer:
+
+```bash
+npm run simulate -- --astm --connect 127.0.0.1:5101 --sample 261211-0001
+npm run simulate -- --astm --query --connect 127.0.0.1:5101 --sample 261211-0001
 ```
 
 The message appears under **Instruments → Message log**. A sample ID that matches no order lands in **Unmatched results**, where it can be tried again, sent to an order, or discarded.
