@@ -19,8 +19,14 @@ export interface CreateOrderInput {
     source?: OrderSource;
     // The order's number in the system it came from, unique per source.
     externalId?: string;
+    // From an EMR interface: the endpoint and each test's placer number.
+    endpoint?: mongoose.Types.ObjectId;
+    placerTests?: { panel: string; placer: string; code: string }[];
     actor: Actor;
 }
+
+// The unique key of a test an EMR ordered.
+export const placerKey = (endpoint: unknown, placer: string) => `${String(endpoint)}:${placer}`;
 
 // Collections must exist before they're written inside a transaction.
 let collectionsReady: Promise<unknown> | undefined;
@@ -76,6 +82,9 @@ export async function createOrder(input: CreateOrderInput): Promise<string> {
                         notes: input.notes ?? '',
                         source,
                         ...(input.externalId ? { externalId: input.externalId } : {}),
+                        ...(input.endpoint
+                            ? { endpoint: input.endpoint, placerTests: input.placerTests ?? [], placerKeys: (input.placerTests ?? []).map((t) => placerKey(input.endpoint, t.placer)) }
+                            : {}),
                         createdBy: input.actor,
                     },
                 ],
@@ -93,6 +102,9 @@ export async function createOrder(input: CreateOrderInput): Promise<string> {
     } catch (err) {
         if ((err as { code?: number }).code === 11000 && (err as { keyPattern?: object }).keyPattern && 'externalId' in (err as { keyPattern: object }).keyPattern) {
             throw new Problem(409, 'duplicate_external_id', 'An order with this external ID was already imported');
+        }
+        if ((err as { code?: number }).code === 11000 && (err as { keyPattern?: object }).keyPattern && 'placerKeys' in (err as { keyPattern: object }).keyPattern) {
+            throw new Problem(409, 'duplicate_placer', 'One of these tests was already ordered by this EMR');
         }
         throw err;
     } finally {

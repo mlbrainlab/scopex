@@ -6,6 +6,8 @@ import { jobAck, MAX_PUSH_BYTES, pairRequest, pollRequest, pushRequest, queryReq
 import { readPublicKey } from '@scopex/shared/bridge/sign';
 import Bridge from '../models/Bridge.ts';
 import Instrument from '../models/Instrument.ts';
+import Endpoint from '../models/Endpoint.ts';
+import { ingestOrders, type EmrIngestOutcome } from '../emr/ordersIn.ts';
 import { audit } from '../audit.js';
 import { handle, Problem } from '../problem.ts';
 import { bridgeActor, hashCode, pairingFailed, pairingLimit, requireBridge } from '../bridge/auth.ts';
@@ -54,7 +56,13 @@ export async function bridgeConfig(bridge: { _id: Types.ObjectId; name: string }
             ...(hostQuery ? { hostQuery, orderCodes: orderCodes(i) } : {}),
         };
     });
-    const body = { bridge: { id: String(bridge._id), name: bridge.name }, instruments: list };
+    const endpoints = (await Endpoint.find({ bridge: bridge._id, 'ordersIn.enabled': true }).sort({ name: 1 }).lean()).map((e) => ({
+        id: String(e._id),
+        name: e.name,
+        active: Boolean(e.active),
+        ordersIn: e.ordersIn?.port ? { host: e.ordersIn.host ?? '', port: Number(e.ordersIn.port), allowFrom: e.ordersIn.allowFrom ?? [] } : null,
+    }));
+    const body = { bridge: { id: String(bridge._id), name: bridge.name }, instruments: list, endpoints };
     return { version: createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 16), ...body };
 }
 
@@ -172,11 +180,25 @@ export function bridgeApiRouter() {
         handle(async (req, res) => {
             const bridge = req.bridge!;
             const body = parse(pushRequest, req);
-            const outcomes = [];
-            for (const pushed of body.messages) outcomes.push(await ingest(bridge, pushed));
+            const outcomes: EmrIngestOutcome[] = [];
+            const emr: EmrIngestOutcome[] = [];
+            const fromInstruments: EmrIngestOutcome[] = [];
+            for (const pushed of body.messages) {
+                const o = pushed.channel === 'emr' ? await ingestOrders(bridge, pushed) : await ingest(bridge, pushed);
+                (pushed.channel === 'emr' ? emr : fromInstruments).push(o);
+                outcomes.push(o);
+            }
+            if (emr.length) {
+                const t = emr.reduce((s, o) => ({ created: s.created + (o.orders?.created ?? 0), cancelled: s.cancelled + (o.orders?.cancelled ?? 0), problems: s.problems + (o.orders?.problems ?? 0) }), {
+                    created: 0,
+                    cancelled: 0,
+                    problems: 0,
+                });
+                await audit({ actor: bridgeActor(bridge), ip: req.ip, action: 'emr.orders_received', entity: 'bridge', entityId: bridge._id, details: { messages: emr.length, ...t } });
+            }
             const tally: Record<string, number> = {};
-            for (const o of outcomes) tally[o.status] = (tally[o.status] ?? 0) + 1;
-            const results = outcomes.reduce(
+            for (const o of fromInstruments) tally[o.status] = (tally[o.status] ?? 0) + 1;
+            const results = fromInstruments.reduce(
                 (sum, o) => ({
                     results: sum.results + (o.counts?.results ?? 0),
                     matched: sum.matched + (o.counts?.matched ?? 0),
@@ -185,16 +207,16 @@ export function bridgeApiRouter() {
                 }),
                 { results: 0, matched: 0, unmatched: 0, qc: 0 },
             );
-            await audit({
+            if (fromInstruments.length) await audit({
                 actor: bridgeActor(bridge),
                 ip: req.ip,
                 action: 'instrument.results_received',
                 entity: 'bridge',
                 entityId: bridge._id,
-                details: { messages: outcomes.length, ...tally, ...results },
+                details: { messages: fromInstruments.length, ...tally, ...results },
             });
             await Bridge.updateOne({ _id: bridge._id }, { $set: { lastSeenAt: new Date() } });
-            res.json({ outcomes: outcomes.map(({ counts: _counts, ...o }) => o) });
+            res.json({ outcomes: outcomes.map(({ counts: _counts, orders: _orders, ...o }) => o) });
         }),
     );
 

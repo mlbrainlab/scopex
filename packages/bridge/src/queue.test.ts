@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { Queue } from './queue.ts';
 
 let dir: string;
@@ -27,6 +28,24 @@ describe('the bridge’s queue', () => {
         queue.attempted([b], 'offline');
         expect(queue.pending(10, 1_000_000)).toMatchObject([{ id: b, attempts: 1 }]);
         expect(queue.stats().pending).toBe(1);
+    });
+
+    test('EMR orders are queued with their channel; a queue from an older bridge gains the column', () => {
+        queue.add('e1', 'hl7', 'order', new Date(), 'emr');
+        queue.add('i1', 'hl7', 'result');
+        expect(queue.pending(10, 1e6).map((r) => [r.channel, r.instrument])).toEqual([
+            ['emr', 'e1'],
+            ['instrument', 'i1'],
+        ]);
+        queue.close();
+        const file = path.join(dir, 'old.db');
+        const old = new DatabaseSync(file);
+        old.exec(`CREATE TABLE inbound (id TEXT PRIMARY KEY, instrument TEXT NOT NULL, protocol TEXT NOT NULL, received_at TEXT NOT NULL, raw TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, outcome TEXT, delivered_at TEXT);
+            INSERT INTO inbound (id, instrument, protocol, received_at, raw) VALUES ('old1', 'i1', 'hl7', '2026-12-01T00:00:00.000Z', 'kept');`);
+        old.close();
+        queue = new Queue(file);
+        expect(queue.pending(10, 1e6)).toMatchObject([{ id: 'old1', channel: 'instrument', raw: 'kept' }]);
     });
 
     test('a batch stops at the byte limit, but always holds one message', () => {

@@ -46,7 +46,7 @@ export default function OrderPage() {
     }
     if (!detail) return <p className="muted">{t('common.loading')}</p>;
 
-    const { order, patient, specimens, reports = [], imported } = detail;
+    const { order, patient, specimens, reports = [], imported, emr } = detail;
     const cancelled = order.status === 'cancelled';
     const anyReleased = reports.some((r) => releasedVersion(r));
 
@@ -188,6 +188,19 @@ export default function OrderPage() {
                             <dt>{t('order.priority')}</dt>
                             <dd>{t(`order.priority.${order.priority}`)}</dd>
                         </div>
+                        {emr && (
+                            <div>
+                                <dt>{t('order.placerNumbers')}</dt>
+                                <dd className="small">
+                                    <span className="block muted">{t('order.fromEmr', { name: emr.name || '—' })}</span>
+                                    {emr.placerTests.map((p) => (
+                                        <span key={p.placer} className="block">
+                                            <span className="mono">{p.placer}</span> · {p.panel}
+                                        </span>
+                                    ))}
+                                </dd>
+                            </div>
+                        )}
                     </dl>
                     {order.notes && <p className="notes">{order.notes}</p>}
                 </section>

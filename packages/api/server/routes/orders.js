@@ -2,6 +2,7 @@ import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import Order, { ORDER_STATUSES } from '../models/Order.js';
+import Endpoint from '../models/Endpoint.ts';
 import Patient from '../models/Patient.js';
 import Specimen from '../models/Specimen.js';
 import Report, { releasedVersion } from '../models/Report.js';
@@ -61,6 +62,11 @@ export async function orderDetail(accession) {
     if (order.source === 'historical') {
         const batch = order.importBatch ? await ImportBatch.findById(order.importBatch, { fileName: 1, createdAt: 1, createdBy: 1 }).lean() : null;
         detail.imported = { externalId: order.externalId, fileName: batch?.fileName, importedAt: batch?.createdAt, importedBy: batch?.createdBy?.name };
+    }
+    // An order from an EMR names the interface and the EMR's placer numbers.
+    if (order.endpoint) {
+        const endpoint = await Endpoint.findById(order.endpoint, { name: 1 }).lean();
+        detail.emr = { name: endpoint?.name ?? '', placerTests: order.placerTests ?? [] };
     }
     return detail;
 }

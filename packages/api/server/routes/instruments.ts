@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { transport } from '@scopex/shared/bridge/contract';
 import Instrument from '../models/Instrument.ts';
 import Bridge from '../models/Bridge.ts';
+import Endpoint from '../models/Endpoint.ts';
 import Panel from '../models/Panel.js';
 import { actorOf, requireAuth, requireRole } from '../middleware/session.js';
 import { validate } from '../middleware/errors.js';
@@ -63,6 +64,8 @@ async function check(body: InstrumentInput, selfId?: unknown) {
     if (body.transport.kind === 'tcp-server') {
         const clash = await Instrument.findOne({ bridge: body.bridge, 'transport.kind': 'tcp-server', 'transport.port': body.transport.port, _id: { $ne: selfId } }).lean();
         if (clash) throw new Problem(409, 'port_in_use', `${clash.name} already listens on port ${body.transport.port} on this bridge`);
+        const emr = await Endpoint.findOne({ bridge: body.bridge, 'ordersIn.enabled': true, 'ordersIn.port': body.transport.port }).lean();
+        if (emr) throw new Problem(409, 'port_in_use', `${emr.name} already listens on port ${body.transport.port} on this bridge`);
     }
 }
 

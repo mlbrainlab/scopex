@@ -29,6 +29,7 @@ const MessagesPage = lazy(() => import('./pages/MessagesPage'));
 const UnmatchedPage = lazy(() => import('./pages/UnmatchedPage'));
 const BridgesPage = lazy(() => import('./pages/BridgesPage'));
 const PrintersPage = lazy(() => import('./pages/PrintersPage'));
+const InterfacesPage = lazy(() => import('./pages/InterfacesPage'));
 
 const lazyPage = (Page) => (
     <Suspense fallback={<p className="muted">{t('common.loading')}</p>}>
@@ -58,6 +59,7 @@ export default function App() {
                             <Route path="imports/history" element={lazyPage(ImportHistoryPage)} />
                             <Route path="imports/history/:id" element={lazyPage(ImportHistoryPage)} />
                             <Route path="instruments" element={lazyPage(InstrumentsPage)} />
+                            <Route path="interfaces" element={lazyPage(InterfacesPage)} />
                             <Route path="messages" element={lazyPage(MessagesPage)} />
                             <Route path="messages/:id" element={lazyPage(MessagesPage)} />
                             <Route path="unmatched" element={lazyPage(UnmatchedPage)} />

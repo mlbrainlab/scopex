@@ -163,6 +163,35 @@ npm run simulate -- --printer 9100 --out ./printed
 
 Then add a printer at the bridge computer's address, port 9100.
 
+## EMR interfaces (orders from a hospital system)
+
+A hospital system (EMR, HIS) can send orders to Scopex as HL7 v2 **ORM^O01** or **OML^O21** messages over MLLP. The EMR connects to the bridge, as an analyzer does; the bridge stores each message, then answers the EMR with an acknowledgement (`AA`), and Scopex places the orders. This needs a bridge from Phase 5a or later; **Instruments → EMR interfaces** says when a bridge needs updating.
+
+1. In Scopex, open **Instruments → EMR interfaces → Add EMR interface** (admins): the bridge, the port the bridge listens on (6661 in the Compose file), and **the EMR's IP addresses**. The bridge closes connections from any other address. Leave the addresses empty only on a network nobody else can reach: anyone who can connect can create patients and orders.
+   With the Compose bridge, a connection from another computer keeps its own address, so enter the EMR's address as usual. A test from the Docker host itself to `127.0.0.1` arrives from the Docker network's gateway instead (such as `172.17.0.1`); the bridge's log names the address it closed (`closed a connection from an address not allowed`).
+2. Optionally give the EMR's application and facility (MSH-3, MSH-4). A message naming another sender is then recorded as an error and nothing is ordered.
+3. Under **EMR test codes**, give the EMR's code (OBR-4) for each catalogue test. A code not listed is looked up among the catalogue's own codes.
+4. Point the EMR at the bridge computer's address and that port.
+
+How Scopex reads an order message:
+
+- **One Scopex order per message**, for its patient (PID-3, the identifier marked `MR`, else the first), with the new tests in it (ORC-1 `NW`). Urgent if any test is `S` or `A` (TQ1-9, OBR-27 or ORC-7); the clinician from ORC-12 or OBR-16.
+- **Each test is known by its placer order number** (OBR-2, else ORC-2). A test the EMR sends again is never ordered twice, and the same message sent again is recorded as a repeat.
+- **The patient** is found by MRN; if the name or date of birth on file differ, nothing is ordered and the message waits for someone. A new MRN makes a new patient.
+- **Cancels** (ORC-1 `CA`, `OC` or `DC`) cancel an order only when they name every test on it, and only before any result was released. Scopex can't cancel part of an order, so a cancel for some tests waits for someone.
+- **A placer number already used** for another patient or another test is never trusted: nothing is ordered or cancelled, and the message waits for someone. A cancel is applied only when its patient (PID-3) matches the order's.
+- **Messages that aren't orders** (an EMR often sends ADT on the same connection) are recorded in the message log as errors, but don't wait for anyone.
+- **A message that can't be used** (an unknown test code, a patient mismatch, a partial cancel) was already acknowledged, so the EMR won't send it again. It is counted beside **Instruments** in the menu and listed under **Instruments → EMR interfaces → Orders that need attention**. Fix the cause (add the code, correct the patient), then an admin chooses **Process again**: only what is still to do is done. Only messages that still wait can be processed again. Or set it aside with a note, for example once the order was placed by hand. If the EMR sends the same message again, Scopex processes the first copy again too.
+
+The simulator can act as an EMR:
+
+```bash
+npm run simulate -- --emr --connect 127.0.0.1:6661 --mrn SIM-1 --test CBC --test BIOCHEM
+npm run simulate -- --emr --connect 127.0.0.1:6661 --mrn SIM-1 --test CBC --test BIOCHEM --cancel
+```
+
+Results going back to the EMR (ORU^R01) come in Phase 5b.
+
 ## Checking it works
 
 The repository includes an analyzer simulator, which sends synthetic results:
@@ -202,4 +231,5 @@ Environment variables for the bridge:
 - **Use HTTPS.** Messages carry patient details. `pair` refuses a plain `http://` address unless it is this computer. On a trusted lab network where Scopex has no certificate, `--allow-http` (or `SCOPEX_ALLOW_HTTP=true`) overrides that. The Compose service sets it, because its traffic to the app stays inside Docker.
 - **The data folder** holds the bridge's private key (`bridge.json`). Anyone with it can send results as this bridge. On Linux the bridge makes the folder and the file readable only by the account that runs it. On Windows it can't: put `SCOPEX_BRIDGE_DIR` in a folder only that account can open (**Properties → Security**), not under a shared folder. If the computer is lost, remove the bridge in **Admin → Lab bridges**, then add and pair a new one.
 - **The analyzer ports** accept any connection on the lab network. Keep them off networks that don't need them, with the computer's firewall.
+- **The EMR port** creates patients and orders. Give each EMR interface the EMR's addresses, and allow only those through the computer's firewall too. MLLP has no encryption: keep it on the hospital network, or carry it over a VPN.
 - **Removing a bridge** stops it at once. Its instruments and messages stay in Scopex.

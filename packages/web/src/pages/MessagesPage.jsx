@@ -7,10 +7,15 @@ import {
   fetchMessage,
   fetchMessageRaw,
   fetchMessages,
+  reprocessMessage,
+  setAsideMessage,
 } from "../lib/api";
+import { useToast } from "../components/Toast";
 import { authClient } from "../lib/auth";
 import { formatDateTime } from "../lib/lis";
 import StatusBadge, { MESSAGE_TONES } from "../components/StatusBadge";
+
+const CHANNELS = ["instrument", "file", "mllp"];
 
 const STATUSES = [
   "matched",
@@ -24,7 +29,8 @@ const STATUSES = [
 ];
 
 // The message log: what each analyzer sent and what Scopex did with it,
-// and HL7 result files. One message: /messages/:id.
+// HL7 result files, and orders from EMR interfaces. One message:
+// /messages/:id.
 export default function MessagesPage() {
   const { id } = useParams();
   return id ? <MessageDetail id={id} /> : <MessageList />;
@@ -38,6 +44,9 @@ function MessageList() {
   const [query, setQuery] = useState(params.get("q") ?? "");
   const filters = {
     instrument: params.get("instrument") ?? "",
+    channel: params.get("channel") ?? "",
+    endpoint: params.get("endpoint") ?? "",
+    open: params.get("open") ?? "",
     status: params.get("status") ?? "",
     day: params.get("day") ?? "",
     q: params.get("q") ?? "",
@@ -140,6 +149,19 @@ function MessageList() {
         </select>
         <select
           className="select"
+          value={filters.channel}
+          onChange={(e) => setFilter("channel", e.target.value)}
+          aria-label={t("messages.channel")}
+        >
+          <option value="">{t("messages.allChannels")}</option>
+          {CHANNELS.map((c) => (
+            <option key={c} value={c}>
+              {t(`messages.channel.${c}`)}
+            </option>
+          ))}
+        </select>
+        <select
+          className="select"
           value={filters.status}
           onChange={(e) => setFilter("status", e.target.value)}
           aria-label={t("messages.status")}
@@ -189,7 +211,7 @@ function MessageList() {
                     <td data-label={t("messages.from")}>
                       {m.channel === "file"
                         ? t("messages.file")
-                        : m.instrumentName || "—"}
+                        : m.endpointName || m.instrumentName || "—"}
                     </td>
                     <td
                       data-label={t("messages.samples")}
@@ -210,12 +232,14 @@ function MessageList() {
                     <td data-label={t("messages.status")}>
                       <StatusBadge
                         status={m.status}
-                        prefix="messageStatus"
+                        prefix={m.endpoint ? "emrStatus" : "messageStatus"}
                         tones={MESSAGE_TONES}
                       />
                       {m.counts && (
                         <span className="counts-line block">
-                          {countsText(m.counts)}
+                          {m.endpoint
+                            ? placedText(m.counts)
+                            : countsText(m.counts)}
                         </span>
                       )}
                     </td>
@@ -258,20 +282,48 @@ function countsText(c) {
     .join(" · ");
 }
 
+// EMR orders: how many of the message's tests were placed (or cancelled).
+const placedText = (c) =>
+  t("messages.countsPlaced", { done: c.matched, total: c.results });
+
 function MessageDetail({ id }) {
   const { data: session } = authClient.useSession();
   const isAdmin = session?.user.role === "admin";
+  const notify = useToast();
   const [data, setData] = useState(null);
   const [error, setError] = useState(false);
   const [raw, setRaw] = useState({ state: "hidden" });
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const reload = useCallback(
+    () => fetchMessage(id).then(setData, () => setError(true)),
+    [id],
+  );
   useEffect(() => {
-    fetchMessage(id).then(setData, () => setError(true));
-  }, [id]);
+    reload();
+  }, [reload]);
 
   if (error)
     return <p className="banner banner-error">{t("messages.notFound")}</p>;
   if (!data) return <p className="muted">{t("common.loading")}</p>;
-  const { message: m, summary, unmatched } = data;
+  const { message: m, summary, tests, unmatched } = data;
+  const fromEmr = Boolean(m.endpoint);
+  const waiting = fromEmr && (m.status === "error" || m.status === "partial");
+
+  const act = async (fn, done) => {
+    setBusy(true);
+    try {
+      const res = await fn();
+      notify(res?.problem ? res.problem.reason : done, res?.problem ? "error" : undefined);
+      window.dispatchEvent(new Event("scopex:unmatched"));
+      setNote("");
+      await reload();
+    } catch (err) {
+      notify(errorMessage(err, t("common.failed")), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const showRaw = async () => {
     setRaw({ state: "loading" });
@@ -293,13 +345,15 @@ function MessageDetail({ id }) {
           <h1>
             {m.channel === "file"
               ? t("messages.fileMessage")
-              : t("messages.fromInstrument", { name: m.instrumentName || "—" })}
+              : fromEmr
+                ? t("messages.fromEmr", { name: m.endpointName || "—" })
+                : t("messages.fromInstrument", { name: m.instrumentName || "—" })}
           </h1>
           <p className="page-lede">{formatDateTime(m.createdAt)}</p>
         </div>
         <StatusBadge
           status={m.status}
-          prefix="messageStatus"
+          prefix={fromEmr ? "emrStatus" : "messageStatus"}
           tones={MESSAGE_TONES}
         />
       </div>
@@ -337,8 +391,8 @@ function MessageDetail({ id }) {
           )}
           {m.counts && (
             <div>
-              <dt>{t("messages.results")}</dt>
-              <dd>{countsText(m.counts)}</dd>
+              <dt>{t(fromEmr ? "messages.tests" : "messages.results")}</dt>
+              <dd>{fromEmr ? placedText(m.counts) : countsText(m.counts)}</dd>
             </div>
           )}
           {m.duplicateOf && (
@@ -353,6 +407,98 @@ function MessageDetail({ id }) {
           )}
         </dl>
       </section>
+
+      {m.status === "resolved" && m.resolvedBy && (
+        <p className="muted small">
+          {t("messages.setAsideBy", {
+            by: m.resolvedBy.name,
+            when: formatDateTime(m.resolvedAt),
+            note: m.note ?? "",
+          })}
+        </p>
+      )}
+
+      {tests?.length > 0 && (
+        <section className="card table-card" aria-label={t("messages.tests")}>
+          <div className="card-head">
+            <h2 className="card-title">{t("messages.tests")}</h2>
+          </div>
+          <div className="table-scroll">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th scope="col">{t("messages.control")}</th>
+                  <th scope="col">{t("messages.placer")}</th>
+                  <th scope="col">{t("messages.emrCode")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tests.map((x, i) => (
+                  <tr key={i}>
+                    <td className="small">
+                      {["NW", "CA", "OC", "DC"].includes(x.control)
+                        ? t(`messages.control.${x.control}`)
+                        : x.control}
+                      {x.urgent && (
+                        <>
+                          {" "}
+                          <span className="urgent">{t("messages.urgent")}</span>
+                        </>
+                      )}
+                    </td>
+                    <td className="mono small">{x.placer || "—"}</td>
+                    <td className="mono small">{x.code || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {isAdmin && waiting && (
+        <section className="card card-pad stack-sm">
+          <div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy}
+              onClick={() =>
+                act(() => reprocessMessage(m._id), t("messages.reprocessed"))
+              }
+            >
+              {t("messages.reprocess")}
+            </button>
+          </div>
+          <form
+            className="row-actions"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (note.trim())
+                act(
+                  () => setAsideMessage(m._id, note.trim()),
+                  t("messages.setAsideDone"),
+                );
+            }}
+          >
+            <input
+              className="input"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={300}
+              placeholder={t("messages.setAsideNote")}
+              aria-label={t("messages.setAsideNote")}
+            />
+            <button
+              type="submit"
+              className="btn btn-ghost btn-sm"
+              disabled={busy || !note.trim()}
+            >
+              {t("messages.setAside")}
+            </button>
+          </form>
+        </section>
+      )}
 
       {summary?.parts.map((part, i) => (
         <section

@@ -9,7 +9,7 @@ import { ApiClient } from '@scopex/bridge/client';
 import { saveIdentity, loadIdentity } from '@scopex/bridge/config';
 import { createLog } from '@scopex/bridge/log';
 import { BridgeService } from '@scopex/bridge/service';
-import { astmOrdersIn, astmQuery, astmResults, astmTo, bloodCount, fakePrinter, labelCount, oruMessage, sendTo, sendWhenConnected } from '@scopex/bridge/simulator';
+import { astmOrdersIn, astmQuery, astmResults, astmTo, bloodCount, fakePrinter, labelCount, ormMessage, oruMessage, sendTo, sendWhenConnected } from '@scopex/bridge/simulator';
 import { startTestApp } from './test-helpers.js';
 
 // The whole path over real sockets: a simulated analyzer → the lab bridge →
@@ -228,4 +228,33 @@ describe('Scopex → bridge → label printer', () => {
         expect((await Specimen.findById(order.specimens[0]._id).lean()).labelsPrinted).toBe(0);
         await agents.technician.post(`/api/v1/print-jobs/${job._id}/cancel`);
     }, 30_000);
+});
+
+describe('EMR → bridge → Scopex', () => {
+    let emrPort, Order;
+
+    beforeAll(async () => {
+        ({ default: Order } = await import('./models/Order.js'));
+        emrPort = await freePort();
+        const res = await agents.admin.post('/api/v1/endpoints').send({
+            name: 'Ward EMR',
+            bridge: loadIdentity(dir).bridgeId,
+            ordersIn: { enabled: true, host: '127.0.0.1', port: emrPort, allowFrom: ['127.0.0.1'] },
+            codeMap: [{ code: 'FBC', panel: 'CBC' }],
+        });
+        expect(res.status).toBe(201);
+    });
+
+    test('an order from the EMR becomes a Scopex order; a cancel cancels it', async () => {
+        await until(() => service.endpoints.states().some((s) => s.state === 'listening'), { timeout: 30_000 });
+        const patient = { mrn: 'E2E-EMR-1', family: 'Ward', given: 'Ola', dob: '19700707', sex: 'F' };
+        const tests = [{ placer: 'E2E-P1', code: 'FBC' }];
+        expect(await sendTo('127.0.0.1', emrPort, [ormMessage({ patient, tests, urgent: true })])).toEqual(['AA']);
+        const order = await until(() => Order.findOne({ placerKeys: { $regex: ':E2E-P1$' } }).lean());
+        expect(order).toMatchObject({ source: 'hl7', priority: 'urgent', placerTests: [{ panel: 'CBC', placer: 'E2E-P1', code: 'FBC' }] });
+
+        expect(await sendTo('127.0.0.1', emrPort, [ormMessage({ patient, tests, control: 'CA' })])).toEqual(['AA']);
+        await until(async () => (await Order.findById(order._id).lean()).status === 'cancelled');
+        await until(() => service.queue.stats().pending === 0);
+    }, 45_000);
 });

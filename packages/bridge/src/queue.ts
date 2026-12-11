@@ -7,8 +7,13 @@ import type { CachedOrder } from '@scopex/shared/bridge/contract';
 // or a day without internet; the uploader sends it to Scopex when it can.
 // WAL with synchronous=FULL: a write that returned is on disk.
 
+export type Channel = 'instrument' | 'emr';
+
 export interface InboundRow {
     id: string;
+    // instrument: from an analyzer; emr: orders from an EMR interface (the
+    // endpoint's id is in instrument).
+    channel: Channel;
     instrument: string;
     protocol: string;
     receivedAt: string;
@@ -59,20 +64,25 @@ export class Queue {
                 finished_at TEXT NOT NULL
             );
         `);
+        // Added with EMR interfaces: a queue from an older bridge gains it.
+        const columns = this.db.prepare('PRAGMA table_info(inbound)').all() as { name: string }[];
+        if (!columns.some((c) => c.name === 'channel')) this.db.exec("ALTER TABLE inbound ADD COLUMN channel TEXT NOT NULL DEFAULT 'instrument'");
     }
 
     // Stores a message as received; returns its id. Throws if it couldn't be
     // written, and then the analyzer must not be told it arrived.
-    add(instrument: string, protocol: string, raw: string, receivedAt = new Date()): string {
+    add(instrument: string, protocol: string, raw: string, receivedAt = new Date(), channel: Channel = 'instrument'): string {
         const id = randomUUID();
-        this.db.prepare('INSERT INTO inbound (id, instrument, protocol, received_at, raw) VALUES (?, ?, ?, ?, ?)').run(id, instrument, protocol, receivedAt.toISOString(), raw);
+        this.db
+            .prepare('INSERT INTO inbound (id, channel, instrument, protocol, received_at, raw) VALUES (?, ?, ?, ?, ?, ?)')
+            .run(id, channel, instrument, protocol, receivedAt.toISOString(), raw);
         return id;
     }
 
     // The oldest messages not yet delivered, up to `limit` and about `maxBytes` of text.
     pending(limit: number, maxBytes: number): InboundRow[] {
         const rows = this.db
-            .prepare("SELECT id, instrument, protocol, received_at AS receivedAt, raw, attempts FROM inbound WHERE status = 'pending' ORDER BY received_at, rowid LIMIT ?")
+            .prepare("SELECT id, channel, instrument, protocol, received_at AS receivedAt, raw, attempts FROM inbound WHERE status = 'pending' ORDER BY received_at, rowid LIMIT ?")
             .all(limit) as unknown as InboundRow[];
         const out: InboundRow[] = [];
         let bytes = 0;

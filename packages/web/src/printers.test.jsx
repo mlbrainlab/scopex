@@ -58,7 +58,7 @@ const settings = { label: { widthMm: 50, heightMm: 25, showDob: true, showPanels
 
 beforeEach(() => {
     for (const fn of Object.values(api)) fn.mockReset();
-    api.fetchUnmatchedCount.mockResolvedValue(0);
+    api.fetchUnmatchedCount.mockResolvedValue({ open: 0, emrOrders: 0 });
     api.fetchBridges.mockResolvedValue([bridge]);
     api.fetchPrinters.mockResolvedValue([zebra]);
     api.fetchPrintJobs.mockResolvedValue([]);

@@ -17,6 +17,13 @@ const OrderSchema = new mongoose.Schema(
         source: { type: String, enum: ['manual', 'bulk', 'historical', 'hl7', 'fhir', 'import'], default: 'manual' },
         // The order's number in the system or file it came from.
         externalId: String,
+        // From an EMR interface: which one, and each test's placer order
+        // number there (with the EMR's code), so results can name them.
+        // placerKeys ("endpoint:placer") are unique: a test the EMR sends
+        // again is not ordered twice.
+        endpoint: { type: mongoose.Schema.Types.ObjectId, ref: 'Endpoint' },
+        placerTests: [{ _id: false, panel: String, placer: String, code: String }],
+        placerKeys: { type: [String], default: undefined },
         // Historical records: the import that brought the order in.
         importBatch: { type: mongoose.Schema.Types.ObjectId, ref: 'ImportBatch' },
         status: { type: String, enum: ORDER_STATUSES, default: 'ordered', index: true },
@@ -32,6 +39,7 @@ const OrderSchema = new mongoose.Schema(
 // Host query: has anything changed since the bridge's last fetch?
 OrderSchema.index({ updatedAt: -1 });
 OrderSchema.index({ source: 1, externalId: 1 }, { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } });
+OrderSchema.index({ placerKeys: 1 }, { unique: true, partialFilterExpression: { placerKeys: { $type: 'string' } } });
 
 // Defined once: tests and the dev server may import this module more than once.
 const defineOrder = () => mongoose.model('Order', OrderSchema);

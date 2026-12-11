@@ -58,6 +58,46 @@ export function oruMessage({
     ].join('\r');
 }
 
+export interface SimPatient {
+    mrn: string;
+    family: string;
+    given: string;
+    // YYYYMMDD
+    dob: string;
+    sex: 'F' | 'M' | 'O' | 'U';
+}
+
+// An order as an EMR sends it (ORM^O01): one ORC/OBR pair per test.
+// control: NW to order, CA to cancel.
+export function ormMessage({
+    patient,
+    tests,
+    control = 'NW',
+    urgent = false,
+    controlId = `EMR${Date.now().toString(36).toUpperCase()}${++counter}`,
+    sentAt = hl7Now().slice(0, 14),
+    sender = 'SIMEMR^HOSPITAL',
+}: {
+    patient: SimPatient;
+    tests: { placer: string; code: string }[];
+    control?: 'NW' | 'CA';
+    urgent?: boolean;
+    controlId?: string;
+    sentAt?: string;
+    sender?: string;
+}): string {
+    const [app = 'SIMEMR', facility = 'HOSPITAL'] = sender.split('^');
+    return [
+        `MSH|^~\\&|${app}|${facility}|SCOPEX|LAB|${sentAt}||ORM^O01^ORM_O01|${controlId}|P|2.5.1`,
+        `PID|1||${patient.mrn}^^^${facility}^MR||${patient.family}^${patient.given}||${patient.dob}|${patient.sex}`,
+        'PV1|1|O',
+        ...tests.flatMap((t, i) => [
+            `ORC|${control}|${t.placer}|||||^^^^^${urgent ? 'S' : 'R'}||${sentAt}|||SIM1^Doctor^Demo`,
+            `OBR|${i + 1}|${t.placer}||${t.code}^${t.code}^L|||${sentAt}`,
+        ]),
+    ].join('\r');
+}
+
 // Sends messages over a socket one at a time, each waiting for its
 // acknowledgement. Returns the MSA-1 code of each (AA, AE, AR), or
 // 'timeout' when none came.
