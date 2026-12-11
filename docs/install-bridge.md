@@ -76,6 +76,8 @@ Logs: `journalctl -u scopex-bridge`.
 
 ### On a Windows computer in the lab
 
+These steps have not yet been tried on Windows by the project; please report anything that differs.
+
 1. Install [Node.js 24 LTS](https://nodejs.org) (the Windows installer).
 2. Copy this repository to the computer, for example to `C:\Scopex`.
 3. In **Command Prompt**:
@@ -128,13 +130,14 @@ Environment variables for the bridge:
 |---|---|---|
 | `SCOPEX_BRIDGE_DIR` | `./bridge-data` (`/data` in Docker) | Folder for the key (`bridge.json`) and the queue (`queue.db`). Keep it private and back it up. |
 | `SCOPEX_URL` | | The Scopex address, used by `pair` when `--url` is not given. |
+| `SCOPEX_ALLOW_HTTP` | `false` (`true` in Compose) | Lets `pair` use a plain `http://` address. Only on a network you trust. |
 | `POLL_SECONDS` | `10` | How often the bridge checks in with Scopex for changes. |
 | `RETENTION_DAYS` | `7` | How long delivered messages keep their text on the bridge computer. Records of them are deleted after 90 days. |
 | `LOG_LEVEL` | `info` | `debug` shows more. Logs never contain message text or results. |
 
 ## Security
 
-- **Use HTTPS.** Messages carry patient details. `pair` refuses a plain `http://` address unless it is this computer or a Docker service name. On a trusted lab network where Scopex has no certificate, `--allow-http` overrides that.
-- **The data folder** (`bridge.json`) holds the bridge's private key, readable only by the account that runs it. Anyone with it can send results as this bridge: if the computer is lost, remove the bridge in **Admin → Lab bridges**, then add and pair a new one.
+- **Use HTTPS.** Messages carry patient details. `pair` refuses a plain `http://` address unless it is this computer. On a trusted lab network where Scopex has no certificate, `--allow-http` (or `SCOPEX_ALLOW_HTTP=true`) overrides that. The Compose service sets it, because its traffic to the app stays inside Docker.
+- **The data folder** holds the bridge's private key (`bridge.json`). Anyone with it can send results as this bridge. On Linux the bridge makes the folder and the file readable only by the account that runs it. On Windows it can't: put `SCOPEX_BRIDGE_DIR` in a folder only that account can open (**Properties → Security**), not under a shared folder. If the computer is lost, remove the bridge in **Admin → Lab bridges**, then add and pair a new one.
 - **The analyzer ports** accept any connection on the lab network. Keep them off networks that don't need them, with the computer's firewall.
 - **Removing a bridge** stops it at once. Its instruments and messages stay in Scopex.

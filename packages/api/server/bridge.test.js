@@ -297,6 +297,21 @@ describe('analyzer results', () => {
         expect((await agents.verifier.post(`/api/v1/reports/${order.order.accession}/CBC/verify`).send({})).status).toBe(200);
     });
 
+    test('a verifier who changed an analyzer’s results can’t verify them; another person can', async () => {
+        const order = await receivedOrder();
+        await push(bridge, draft, oru(barcodeOf(order), CBC_FULL));
+        const values = Object.fromEntries((await report(order)).versions.at(-1).values.map((v) => [v.key, v.value]));
+        const hb = Object.keys(values).find((k) => values[k] === '13.4');
+        const submitted = await agents.verifier.post(`/api/v1/reports/${order.order.accession}/CBC/submit`).send({ values: { ...values, [hb]: '13.5' } });
+        expect(submitted.status).toBe(200);
+        const r = await report(order);
+        expect(r.versions.at(-1).editors.map((e) => e.name)).toEqual([`${draft.name} (analyzer)`, 'Test verifier']);
+        const own = await agents.verifier.post(`/api/v1/reports/${order.order.accession}/CBC/verify`).send({});
+        expect(own.status).toBe(403);
+        expect(own.body.code).toBe('same_person');
+        expect((await agents.admin.post(`/api/v1/reports/${order.order.accession}/CBC/verify`).send({})).status).toBe(200);
+    });
+
     test('incomplete or preliminary results stay drafts even on a review instrument', async () => {
         const partial = await receivedOrder();
         await push(bridge, review, oru(barcodeOf(partial), CBC_FULL.slice(0, 2)));

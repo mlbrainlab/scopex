@@ -19,8 +19,8 @@ const USAGE = `Scopex lab bridge ${VERSION}
   pair --url <Scopex address> --code <pairing code>
       Connect this bridge to Scopex, with the code an admin made under
       Admin → Lab bridges. Keeps its key in SCOPEX_BRIDGE_DIR (now ${dataDir()}).
-      The address must be https://, except for this computer or a Docker
-      service name; --allow-http overrides that on a trusted network.
+      The address must be https://, except for this computer; --allow-http
+      (or SCOPEX_ALLOW_HTTP=true) allows plain HTTP on a trusted network.
   run
       Run the bridge: connect to the instruments, deliver their messages.
   status
@@ -34,7 +34,7 @@ async function pair(args: string[]) {
     });
     const url = values.url ?? process.env.SCOPEX_URL;
     if (!url || !values.code) throw new Error('Give --url (or SCOPEX_URL) and --code');
-    const problem = addressProblem(url, values['allow-http']);
+    const problem = addressProblem(url, values['allow-http'] || process.env.SCOPEX_ALLOW_HTTP === 'true');
     if (problem) throw new Error(problem);
     const dir = dataDir();
     if (loadIdentity(dir) && !values.force) throw new Error(`This bridge is already paired (${path.join(dir, 'bridge.json')}). Add --force to pair it again.`);

@@ -68,7 +68,10 @@ export default Message;
 export async function migrateMessages() {
     const indexes = await Message.collection.indexes().catch(() => []);
     if (indexes.some((i) => i.name === 'direction_1_sender_1_controlId_1_sentAt_1')) {
-        await Message.collection.dropIndex('direction_1_sender_1_controlId_1_sentAt_1');
+        // Another instance starting at the same time may have dropped it.
+        await Message.collection.dropIndex('direction_1_sender_1_controlId_1_sentAt_1').catch((err) => {
+            if ((err as { codeName?: string }).codeName !== 'IndexNotFound') throw err;
+        });
     }
     await Message.collection.updateMany({ contentKey: { $exists: false }, status: 'imported' }, [
         { $set: { contentKey: { $concat: ['$direction', '\u001f', '$sender', '\u001f', '$controlId', '\u001f', '$sentAt'] } } },

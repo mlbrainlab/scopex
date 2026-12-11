@@ -57,12 +57,13 @@ describe('the bridge’s queue', () => {
 });
 
 describe('pairing address', () => {
-    test('HTTPS, or plain HTTP only on this machine or a Docker service', async () => {
+    test('HTTPS, or plain HTTP only on this machine unless allowed', async () => {
         const { addressProblem } = await import('./config.ts');
         expect(addressProblem('https://lab.example.org')).toBeNull();
         expect(addressProblem('http://127.0.0.1:4600')).toBeNull();
         expect(addressProblem('http://localhost:4600')).toBeNull();
-        expect(addressProblem('http://app:4600')).toBeNull();
+        expect(addressProblem('http://labpc:4600')).toMatch(/https/);
+        expect(addressProblem('http://app:4600', true)).toBeNull();
         expect(addressProblem('http://[::1]:4600')).toBeNull();
         expect(addressProblem('http://lab.example.org')).toMatch(/https/);
         expect(addressProblem('http://192.168.1.10:4600')).toMatch(/https/);

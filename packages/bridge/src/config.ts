@@ -59,8 +59,9 @@ export function settings(env = process.env): Settings {
 }
 
 // Messages hold patient details, so they travel over HTTPS. Plain HTTP is
-// accepted for this computer and for a Docker service name (no dots), where
-// the traffic never leaves the machine.
+// accepted for this computer only, unless allowed: with --allow-http, or
+// SCOPEX_ALLOW_HTTP=true, which the Compose file sets for the bridge
+// service, whose traffic to the app stays inside Docker.
 export function addressProblem(url: string, allowHttp = false): string | null {
     let u: URL;
     try {
@@ -71,7 +72,7 @@ export function addressProblem(url: string, allowHttp = false): string | null {
     if (u.protocol === 'https:') return null;
     if (u.protocol !== 'http:') return `Use an https:// address, not ${u.protocol}`;
     const host = u.hostname.replace(/^\[|\]$/g, '');
-    const local = host === 'localhost' || host === '::1' || /^127\./.test(host) || !host.includes('.') && !host.includes(':');
-    if (local || allowHttp) return null;
+    const loopback = host === 'localhost' || host === '::1' || /^127\./.test(host);
+    if (loopback || allowHttp) return null;
     return `Use an https:// address: messages carry patient details. (On a trusted network, --allow-http pairs over plain HTTP.)`;
 }

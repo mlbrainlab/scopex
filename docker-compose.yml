@@ -55,6 +55,8 @@ services:
     profiles: ["bridge"]
     environment:
       SCOPEX_URL: ${SCOPEX_BRIDGE_URL:-http://app:4600}
+      # Plain HTTP to the app is fine here: it never leaves Docker's network.
+      SCOPEX_ALLOW_HTTP: ${SCOPEX_BRIDGE_ALLOW_HTTP:-true}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     volumes:
       - bridge-data:/data
