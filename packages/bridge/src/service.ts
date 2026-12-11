@@ -26,6 +26,9 @@ export interface ServiceOptions {
     settings: Settings;
     log: Log;
     serialPort?: SerialPortClass;
+    // The order cache is fetched at most this often (a busy lab changes
+    // orders all the time).
+    ordersEveryMs?: number;
 }
 
 export class BridgeService {
@@ -36,12 +39,15 @@ export class BridgeService {
     private readonly settings: Settings;
     private configVersion = '';
     private ordersStamp = '';
+    private ordersFetchedAt = 0;
+    private readonly ordersEveryMs: number;
     private running = false;
     private wake: (() => void) | null = null;
     private loops: Promise<void>[] = [];
     private stopSignal = new AbortController();
 
-    constructor({ identity, dir, settings, log, serialPort }: ServiceOptions) {
+    constructor({ identity, dir, settings, log, serialPort, ordersEveryMs = 60_000 }: ServiceOptions) {
+        this.ordersEveryMs = ordersEveryMs;
         this.log = log;
         this.settings = settings;
         this.queue = new Queue(path.join(dir, 'queue.db'));
@@ -94,7 +100,9 @@ export class BridgeService {
             await sleep(1000, undefined, { signal: this.stopSignal.signal }).catch(() => {});
             if (this.running) await this.heartbeat();
         }
-        if (res.ordersStamp && res.ordersStamp !== this.ordersStamp) await this.refreshOrders();
+        if (res.ordersStamp && res.ordersStamp !== this.ordersStamp) {
+            if (Date.now() - this.ordersFetchedAt >= this.ordersEveryMs) await this.refreshOrders();
+        }
         else if (!res.ordersStamp && this.ordersStamp !== 'none') {
             // No host-query instrument any more: keep no patient details.
             this.queue.replaceOrders([]);
@@ -105,6 +113,7 @@ export class BridgeService {
     // The open orders host-query analyzers may ask about, kept for when
     // Scopex can't be reached. Fetched only when they changed.
     async refreshOrders() {
+        this.ordersFetchedAt = Date.now();
         const { stamp, orders } = await this.client.orders();
         this.queue.replaceOrders(orders);
         this.ordersStamp = stamp;

@@ -140,15 +140,18 @@ export async function ingest(bridge: { _id: Types.ObjectId }, pushed: PushedMess
         let text: string;
         let parts: (Part | AstmPart)[];
         let base: Record<string, unknown>;
+        let recordsHash = '';
         try {
             if (pushed.protocol === 'astm') {
                 const message = parseAstm(pushed.raw);
                 text = pushed.raw;
                 parts = astmParts(message);
                 const k = astmKey(message, String(instrument._id));
-                ck = contentKey('in', k.key);
-                // ASTM has no control ID; the content key holds the records' hash.
-                base = { sender: k.sender, sentAt: k.sentAt, type: 'ASTM' };
+                recordsHash = k.key.controlId;
+                // ASTM has no control ID. Each arrival gets its own key; a
+                // repeat is found by the records' hash (below).
+                ck = contentKey('in', { ...k.key, sentAt: new Date(pushed.receivedAt).toISOString() });
+                base = { sender: k.sender, sentAt: k.sentAt, type: 'ASTM', recordsHash };
             } else {
                 const msg = parseMessage(pushed.raw);
                 text = msg.text;
@@ -165,9 +168,7 @@ export async function ingest(bridge: { _id: Types.ObjectId }, pushed: PushedMess
             throw err;
         }
         base.specimenIds = [...new Set(parts.map((p) => specimenIdOf(p.target)).filter(Boolean))];
-        const seen = await Message.findOne({ contentKey: ck }, { sha256: 1, protocol: 1 }).lean();
-        // ASTM: the key is the records themselves, so a different header
-        // time is the same message sent again.
+        const seen = recordsHash ? await astmRepeatOf(instrument._id, recordsHash, new Date(pushed.receivedAt)) : await Message.findOne({ contentKey: ck }, { sha256: 1 }).lean();
         if (seen) {
             const same = pushed.protocol === 'astm' || seen.sha256 === sha256(text);
             const doc = await store(bridge._id, pushed, text, {
@@ -189,6 +190,21 @@ export async function ingest(bridge: { _id: Types.ObjectId }, pushed: PushedMess
 }
 
 // The results of a stored message, each part (OBR) to its order.
+// An ASTM analyzer that missed the bridge's acknowledgement sends the same
+// records again, often with a new header time, within seconds or minutes.
+// The same records much later are sent on purpose (an operator resending
+// after the specimen was received, or a QC sample with the same values on
+// another day), so they are processed.
+export const ASTM_REPEAT_MS = 10 * 60_000;
+function astmRepeatOf(instrument: Types.ObjectId, recordsHash: string, at: Date) {
+    return Message.findOne(
+        { instrument, recordsHash, duplicateOf: { $exists: false }, receivedAt: { $gte: new Date(at.getTime() - ASTM_REPEAT_MS), $lte: new Date(at.getTime() + ASTM_REPEAT_MS) } },
+        { sha256: 1 },
+    )
+        .sort({ receivedAt: -1 })
+        .lean();
+}
+
 // Parts of a stored message, read again.
 export function partsOfStored(doc: { raw?: string | null; protocol?: string | null }): (Part | AstmPart)[] {
     if (doc.protocol === 'astm') return astmParts(parseAstm(String(doc.raw)));

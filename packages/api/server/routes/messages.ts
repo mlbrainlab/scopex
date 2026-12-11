@@ -26,7 +26,7 @@ const listQuery = z.object({
     before: z.string().refine((id) => mongoose.isValidObjectId(id)).optional(),
 });
 
-const LIST_FIELDS = { raw: 0, sha256: 0, contentKey: 0 } as const;
+const LIST_FIELDS = { raw: 0, sha256: 0, contentKey: 0, recordsHash: 0 } as const;
 
 async function withNames<T extends { instrument?: unknown }>(messages: T[]) {
     const ids = [...new Set(messages.map((m) => m.instrument).filter(Boolean).map(String))];
@@ -71,7 +71,7 @@ export function messagesRouter() {
         handle(async (req, res) => {
             const message = await load(String(req.params.id));
             const unmatched = await UnmatchedResult.find({ message: message._id }, { results: 0, patient: 0 }).sort({ createdAt: 1 }).lean();
-            const { raw, contentKey: _key, ...rest } = message;
+            const { raw, contentKey: _key, recordsHash: _hash, ...rest } = message;
             const [named] = await withNames([rest]);
             await auditReq(req, { action: 'message.read', entity: 'message', entityId: message._id });
             res.json({ message: named, summary: summarize(raw, message.protocol ?? 'hl7'), unmatched });

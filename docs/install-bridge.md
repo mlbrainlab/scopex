@@ -107,7 +107,7 @@ In Scopex, open **Instruments → Add instrument** and choose the bridge. For ea
 - **Results land** as a draft for a technician to check, or straight to review. Preliminary or incomplete results always stay drafts.
 - **Quality-control sample IDs** (for example `QC`) are kept in the message log and never matched to a patient.
 - **Analyzer codes** map the analyzer's own test and result codes to the catalogue, when they differ from the catalogue's codes and LOINC.
-- **Protocol**: HL7 v2 or ASTM, as the analyzer's LIS settings say.
+- **Protocol**: HL7 v2 or ASTM, as the analyzer's LIS settings say. ASTM and serial ports need a bridge from Phase 4b or later: update the bridge before adding them, because an older bridge refuses its whole configuration when it finds an instrument it doesn't know.
 - **Serial cable** (ASTM): the port (`COM3` on Windows, `/dev/ttyUSB0` or `/dev/ttyS0` on Linux) and the speed, data bits, parity and stop bits from the analyzer's LIS screen. One instrument per port. See [Serial ports](#serial-ports).
 - **Answer host queries** (ASTM): the analyzer asks which tests to run when it reads a tube's barcode. The bridge asks Scopex, and if Scopex doesn't answer within 5 seconds, answers from its copy of the open orders. Only the tests in the instrument's **analyzer codes** are asked for, using the code mapped to the whole test, or else the result codes. A tube with no open order for those tests is answered "no order".
 
@@ -134,11 +134,13 @@ sudo usermod -aG dialout scopex
 
 Then `docker compose --profile bridge up -d` again. A USB adapter that is unplugged and plugged back in may come back under another name; the `/dev/serial/by-id/` name avoids that.
 
+Run the bridge on **Node.js 24** (the Docker image does). In testing over a virtual serial cable, Node.js 26 delayed reads from the port until the other end closed it, which an analyzer can't work with.
+
 The bridge opens the port again every 5 seconds while it can't. The Instruments page shows the reason, such as a wrong port name or a missing permission.
 
 ## Host query and the bridge's copy of orders
 
-For instruments that answer host queries, the bridge keeps a copy of the open orders it may be asked about: orders with a specimen collected or received in the last 7 days, for the tests in those instruments' analyzer codes. For each it keeps the barcode and accession, the tests, the priority, and the patient's MRN, name, date of birth and sex. That is what the analyzer needs, and nothing more. The copy is replaced whenever the orders change, nothing in it is older than 7 days, and it is deleted when no instrument on the bridge uses host query. Each fetch is recorded in the audit log, with the number of orders only. Treat the bridge computer as holding patient data: keep it in the lab, with its disk encrypted where you can.
+For instruments that answer host queries, the bridge keeps a copy of the open orders it may be asked about: orders with a specimen collected or received in the last 7 days, for the tests in those instruments' analyzer codes. For each it keeps the barcode and accession, the tests, the priority, and the patient's MRN, name, date of birth and sex. That is what the analyzer needs, and nothing more. The copy is replaced when the orders change (at most once a minute), nothing in it is older than 7 days, and it is deleted when no instrument on the bridge uses host query. Each fetch is recorded in the audit log, with the number of orders only. Treat the bridge computer as holding patient data: keep it in the lab, with its disk encrypted where you can.
 
 ## Checking it works
 
@@ -156,6 +158,8 @@ npm run simulate -- --astm --query --connect 127.0.0.1:5101 --sample 261211-0001
 ```
 
 The message appears under **Instruments → Message log**. A sample ID that matches no order lands in **Unmatched results**, where it can be tried again, sent to an order, or discarded.
+
+An analyzer that resends a message because it missed the bridge's acknowledgement is recorded as a repeat, and nothing changes. HL7 messages are compared by their control ID and time. ASTM messages have no control ID, so they are compared by their records, within 10 minutes; results resent from an ASTM analyzer later than that, for example after the specimen was received, are processed again.
 
 On the bridge computer, `npm run bridge:start -- status` (or `docker compose run --rm bridge status`) shows how many messages wait to be delivered.
 

@@ -87,7 +87,7 @@ describe('analyzer → bridge → Scopex', () => {
     });
 
     test('the bridge picks up its instruments and listens', async () => {
-        service = new BridgeService({ identity: loadIdentity(dir), dir, settings: { pollSeconds: 2, retentionDays: 7 }, log: createLog('silent') });
+        service = new BridgeService({ identity: loadIdentity(dir), dir, settings: { pollSeconds: 2, retentionDays: 7 }, log: createLog('silent'), ordersEveryMs: 1000 });
         await service.start();
         await until(() => service.instruments.states().some((s) => s.state === 'listening'));
         // Its heartbeat reaches Scopex.

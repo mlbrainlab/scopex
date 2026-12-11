@@ -44,6 +44,9 @@ const MessageSchema = new mongoose.Schema(
         queueId: String,
         receivedAt: Date,
         duplicateOf: { type: mongoose.Schema.Types.ObjectId, ref: 'Message' },
+        // ASTM: a hash of the records but the header and terminator, to spot
+        // an analyzer's resend (see bridge/ingest.ts).
+        recordsHash: String,
         // Counts of the message's results: sent, matched, unmatched, QC.
         counts: { _id: false, results: Number, matched: Number, unmatched: Number, qc: Number },
     },
@@ -54,6 +57,7 @@ MessageSchema.index({ bridge: 1, queueId: 1 }, { unique: true, partialFilterExpr
 MessageSchema.index({ createdAt: -1 });
 MessageSchema.index({ instrument: 1, createdAt: -1 });
 MessageSchema.index({ status: 1, createdAt: -1 });
+MessageSchema.index({ instrument: 1, recordsHash: 1, receivedAt: -1 }, { partialFilterExpression: { recordsHash: { $type: 'string' } } });
 
 export const contentKey = (direction: 'in' | 'out', key: { sender: string; controlId: string; sentAt: string }) =>
     [direction, key.sender, key.controlId, key.sentAt].join('\u001f');

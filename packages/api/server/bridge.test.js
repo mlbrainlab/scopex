@@ -504,8 +504,8 @@ const CBC_ASTM = [
     ['785-6', '29', 'pg'],
     ['786-4', '33', 'g/dL'],
 ];
-const pushAstm = (bridge, instrument, raw, queueId = randomUUID()) =>
-    signed(bridge, 'POST', '/api/v1/bridge/messages', { messages: [{ queueId, instrument: instrument._id, protocol: 'astm', receivedAt: new Date().toISOString(), raw }] });
+const pushAstm = (bridge, instrument, raw, { queueId = randomUUID(), at = new Date() } = {}) =>
+    signed(bridge, 'POST', '/api/v1/bridge/messages', { messages: [{ queueId, instrument: instrument._id, protocol: 'astm', receivedAt: at.toISOString(), raw }] });
 
 describe('ASTM analyzers', () => {
     let bridge, chem;
@@ -529,12 +529,22 @@ describe('ASTM analyzers', () => {
         expect(detail.body.summary.parts[0].results[1]).toMatchObject({ code: '789-8', value: '4.6', unit: '10*12/L', status: 'F' });
     });
 
-    test('the same records sent again with a new header time are a duplicate', async () => {
+    test('the same records again within minutes, with a new header time, are a repeat', async () => {
         const order = await receivedOrder();
         const first = await pushAstm(bridge, chem, astm(barcodeOf(order), CBC_ASTM, { sent: '20261211100000' }));
         expect(first.body.outcomes[0].status).toBe('matched');
-        const again = await pushAstm(bridge, chem, astm(barcodeOf(order), CBC_ASTM, { sent: '20261211100105' }));
+        const again = await pushAstm(bridge, chem, astm(barcodeOf(order), CBC_ASTM, { sent: '20261211100105' }), { at: new Date(Date.now() + 65_000) });
         expect(again.body.outcomes[0].status).toBe('duplicate');
+    });
+
+    test('the same records sent on purpose later (after the specimen is received) are processed', async () => {
+        const order = await receivedOrder({ receive: false });
+        const first = await pushAstm(bridge, chem, astm(barcodeOf(order), CBC_ASTM));
+        expect(first.body.outcomes[0].status).toBe('unmatched');
+        for (const s of order.specimens) expect((await agents.technician.post(`/api/v1/specimens/${s._id}/receive`)).status).toBe(200);
+        const later = await pushAstm(bridge, chem, astm(barcodeOf(order), CBC_ASTM), { at: new Date(Date.now() + 15 * 60_000) });
+        expect(later.body.outcomes[0].status).toBe('matched');
+        expect((await report(order)).status).toBe('draft');
     });
 
     test('QC by action code Q is never matched; preliminary results stay drafts; X is no result', async () => {

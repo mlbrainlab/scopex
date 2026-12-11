@@ -132,7 +132,10 @@ export function bridgeApiRouter() {
         '/orders',
         handle(async (req, res) => {
             const bridge = req.bridge!;
-            const [orders, stamp] = await Promise.all([openOrders(bridge._id), ordersStamp(bridge._id)]);
+            // The stamp first: an order changed meanwhile changes the next
+            // stamp, so the bridge fetches again.
+            const stamp = await ordersStamp(bridge._id);
+            const orders = await openOrders(bridge._id);
             await audit({ actor: bridgeActor(bridge), ip: req.ip, action: 'bridge.orders_fetched', entity: 'bridge', entityId: bridge._id, details: { orders: orders.length } });
             res.json({ stamp: stamp ?? '', orders });
         }),
