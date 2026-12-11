@@ -1,10 +1,12 @@
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { bridgeConfig, MAX_PUSH, MAX_PUSH_BYTES, type BridgeConfig, type PushedMessage } from '@scopex/shared/bridge/contract';
+import { bridgeConfig, MAX_PUSH, MAX_PUSH_BYTES, type BridgeConfig, type CachedOrder, type InstrumentConfig, type PushedMessage } from '@scopex/shared/bridge/contract';
+import { queryAnswer } from './astm/hostQuery.ts';
+import type { SerialPortClass } from './transports/serial.ts';
 import { ApiClient, ApiError } from './client.ts';
 import { Instruments } from './instruments.ts';
-import { Queue } from './queue.ts';
+import { orderKey, Queue } from './queue.ts';
 import { privateKeyOf, type Identity, type Settings } from './config.ts';
 import type { Log } from './log.ts';
 import { VERSION } from './version.ts';
@@ -23,6 +25,10 @@ export interface ServiceOptions {
     dir: string;
     settings: Settings;
     log: Log;
+    serialPort?: SerialPortClass;
+    // The order cache is fetched at most this often (a busy lab changes
+    // orders all the time).
+    ordersEveryMs?: number;
 }
 
 export class BridgeService {
@@ -32,17 +38,21 @@ export class BridgeService {
     private readonly log: Log;
     private readonly settings: Settings;
     private configVersion = '';
+    private ordersStamp = '';
+    private ordersFetchedAt = 0;
+    private readonly ordersEveryMs: number;
     private running = false;
     private wake: (() => void) | null = null;
     private loops: Promise<void>[] = [];
     private stopSignal = new AbortController();
 
-    constructor({ identity, dir, settings, log }: ServiceOptions) {
+    constructor({ identity, dir, settings, log, serialPort, ordersEveryMs = 60_000 }: ServiceOptions) {
+        this.ordersEveryMs = ordersEveryMs;
         this.log = log;
         this.settings = settings;
         this.queue = new Queue(path.join(dir, 'queue.db'));
         this.client = new ApiClient(identity.url, identity.bridgeId, privateKeyOf(identity));
-        this.instruments = new Instruments(this.queue, log, () => this.wake?.());
+        this.instruments = new Instruments(this.queue, log, () => this.wake?.(), { hostQuery: (i, ids) => this.answerQuery(i, ids), ...(serialPort ? { serialPort } : {}) });
     }
 
     async start() {
@@ -90,6 +100,45 @@ export class BridgeService {
             await sleep(1000, undefined, { signal: this.stopSignal.signal }).catch(() => {});
             if (this.running) await this.heartbeat();
         }
+        if (res.ordersStamp && res.ordersStamp !== this.ordersStamp) {
+            if (Date.now() - this.ordersFetchedAt >= this.ordersEveryMs) await this.refreshOrders();
+        }
+        else if (!res.ordersStamp && this.ordersStamp !== 'none') {
+            // No host-query instrument any more: keep no patient details.
+            this.queue.replaceOrders([]);
+            this.ordersStamp = 'none';
+        }
+    }
+
+    // The open orders host-query analyzers may ask about, kept for when
+    // Scopex can't be reached. Fetched only when they changed.
+    async refreshOrders() {
+        this.ordersFetchedAt = Date.now();
+        const { stamp, orders } = await this.client.orders();
+        this.queue.replaceOrders(orders);
+        this.ordersStamp = stamp;
+        this.log.info({ orders: orders.length }, 'order cache updated');
+    }
+
+    // An analyzer asks which tests to run: Scopex is asked first; without an
+    // answer within 5 seconds, the cached orders answer. Nothing about the
+    // patients is logged.
+    async answerQuery(instrument: InstrumentConfig, ids: string[]): Promise<string> {
+        let found: (CachedOrder | null)[];
+        let source = 'scopex';
+        try {
+            const orders = await this.client.query({ instrument: instrument.id, ids });
+            found = ids.map((id) => orders.find((o) => o.ids.some((x) => orderKey(x) === orderKey(id))) ?? null);
+        } catch {
+            source = 'cache';
+            found = ids.map((id) => this.queue.findOrder(id));
+        }
+        this.log.info({ instrument: instrument.id, asked: ids.length, found: found.filter(Boolean).length, source }, 'host query answered');
+        const codesFor = (panel: string) => instrument.orderCodes[panel] ?? [panel];
+        return queryAnswer(
+            ids.map((id, i) => ({ id, order: found[i] ?? null })),
+            codesFor,
+        );
     }
 
     // One upload: the oldest queued messages. Returns how many were sent.

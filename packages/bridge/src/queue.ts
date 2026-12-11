@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
+import type { CachedOrder } from '@scopex/shared/bridge/contract';
 
 // The bridge's durable queue, one SQLite file. A message from an analyzer is
 // answered only after it is written here, so it survives a crash, a restart
@@ -42,6 +43,7 @@ export class Queue {
             );
             CREATE INDEX IF NOT EXISTS inbound_pending ON inbound (status, received_at);
             CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, data TEXT NOT NULL, fetched_at TEXT NOT NULL);
         `);
     }
 
@@ -91,7 +93,35 @@ export class Queue {
         const rowBefore = new Date(now - 90 * 86_400_000).toISOString();
         const cleared = this.db.prepare("UPDATE inbound SET raw = '' WHERE status = 'delivered' AND raw != '' AND delivered_at < ?").run(textBefore).changes;
         const removed = this.db.prepare("DELETE FROM inbound WHERE status = 'delivered' AND delivered_at < ?").run(rowBefore).changes;
+        // Patient details for host queries: none older than a week, even
+        // when Scopex hasn't been reachable to replace them.
+        this.db.prepare('DELETE FROM orders WHERE fetched_at < ?').run(new Date(now - 7 * 86_400_000).toISOString());
         return { cleared: Number(cleared), removed: Number(removed) };
+    }
+
+    // ---------- Order cache, for host queries when Scopex can't be reached ----------
+
+    // Replaces the whole cache: orders closed since the last fetch go.
+    replaceOrders(orders: CachedOrder[], now = new Date()) {
+        const at = now.toISOString();
+        this.db.exec('BEGIN');
+        try {
+            this.db.exec('DELETE FROM orders');
+            const insert = this.db.prepare('INSERT OR REPLACE INTO orders (id, data, fetched_at) VALUES (?, ?, ?)');
+            for (const order of orders) {
+                const data = JSON.stringify(order);
+                for (const id of order.ids) if (orderKey(id)) insert.run(orderKey(id), data, at);
+            }
+            this.db.exec('COMMIT');
+        } catch (err) {
+            this.db.exec('ROLLBACK');
+            throw err;
+        }
+    }
+
+    findOrder(id: string): CachedOrder | null {
+        const row = this.db.prepare('SELECT data FROM orders WHERE id = ?').get(orderKey(id)) as { data: string } | undefined;
+        return row ? (JSON.parse(row.data) as CachedOrder) : null;
     }
 
     get(key: string): string | null {
@@ -107,3 +137,6 @@ export class Queue {
         if (this.db.isOpen) this.db.close();
     }
 }
+
+// Barcodes and accessions compare without case, spaces or dashes.
+export const orderKey = (id: string) => id.trim().toUpperCase().replace(/[\s-]/g, '');

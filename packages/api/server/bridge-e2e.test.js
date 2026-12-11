@@ -9,7 +9,7 @@ import { ApiClient } from '@scopex/bridge/client';
 import { saveIdentity, loadIdentity } from '@scopex/bridge/config';
 import { createLog } from '@scopex/bridge/log';
 import { BridgeService } from '@scopex/bridge/service';
-import { bloodCount, oruMessage, sendTo, sendWhenConnected } from '@scopex/bridge/simulator';
+import { astmOrdersIn, astmQuery, astmResults, astmTo, bloodCount, oruMessage, sendTo, sendWhenConnected } from '@scopex/bridge/simulator';
 import { startTestApp } from './test-helpers.js';
 
 // The whole path over real sockets: a simulated analyzer → the lab bridge →
@@ -87,7 +87,7 @@ describe('analyzer → bridge → Scopex', () => {
     });
 
     test('the bridge picks up its instruments and listens', async () => {
-        service = new BridgeService({ identity: loadIdentity(dir), dir, settings: { pollSeconds: 2, retentionDays: 7 }, log: createLog('silent') });
+        service = new BridgeService({ identity: loadIdentity(dir), dir, settings: { pollSeconds: 2, retentionDays: 7 }, log: createLog('silent'), ordersEveryMs: 1000 });
         await service.start();
         await until(() => service.instruments.states().some((s) => s.state === 'listening'));
         // Its heartbeat reaches Scopex.
@@ -127,4 +127,50 @@ describe('analyzer → bridge → Scopex', () => {
         expect(codes).toEqual(['AA']);
         await until(() => reportOf(order));
     }, 30_000);
+});
+
+describe('ASTM analyzer → bridge → Scopex', () => {
+    let astmPort;
+
+    test('results over ASTM reach the order’s draft', async () => {
+        astmPort = await freePort();
+        const bridgeId = loadIdentity(dir).bridgeId;
+        const res = await agents.admin.post('/api/v1/instruments').send({
+            name: 'Chem ASTM',
+            bridge: bridgeId,
+            driver: 'astm',
+            hostQuery: true,
+            transport: { kind: 'tcp-server', host: '127.0.0.1', port: astmPort },
+            codeMap: [{ code: 'BLOODCOUNT', panel: 'CBC' }],
+        });
+        expect(res.status).toBe(201);
+        await until(() => service.instruments.states().some((s) => s.id === res.body._id && s.state === 'listening'));
+
+        const order = await receivedOrder(4);
+        const { delivered } = await astmTo('127.0.0.1', astmPort, [astmResults({ sampleId: order.specimens[0].barcode, results: bloodCount() })]);
+        expect(delivered).toEqual([true]);
+        const report = await until(() => reportOf(order));
+        expect(report.versions.at(-1).values.find((v) => v.key === 'Red blood cells').value).toMatch(/^\d+\.\d+$/);
+    }, 30_000);
+
+    test('host query: answered live, and from the bridge’s cache while Scopex is unreachable', async () => {
+        const order = await receivedOrder(5);
+        const barcode = order.specimens[0].barcode;
+        const ask = async () => astmOrdersIn((await astmTo('127.0.0.1', astmPort, [astmQuery([barcode, '999999999999'])], { answers: 1 })).received[0]);
+
+        expect(await ask()).toEqual([
+            { sampleId: barcode, tests: ['BLOODCOUNT'], reportType: 'O' },
+            { sampleId: '999999999999', tests: [], reportType: 'Y' },
+        ]);
+        // Query messages aren't queued for Scopex.
+        expect(service.queue.stats().pending).toBe(0);
+
+        await until(() => service.queue.findOrder(barcode));
+        await close(server);
+        try {
+            expect((await ask())[0]).toEqual({ sampleId: barcode, tests: ['BLOODCOUNT'], reportType: 'O' });
+        } finally {
+            server = await listen(port);
+        }
+    }, 45_000);
 });

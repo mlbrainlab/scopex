@@ -4,7 +4,7 @@ import { z } from 'zod';
 // outbound HTTPS requests to /api/v1/bridge/*, each one signed with its own
 // key (see sign.ts); the API never opens a connection to the lab.
 
-export const PROTOCOLS = ['hl7'] as const;
+export const PROTOCOLS = ['hl7', 'astm'] as const;
 export type Protocol = (typeof PROTOCOLS)[number];
 
 // What happened to one message the bridge delivered.
@@ -36,11 +36,26 @@ export type PairResponse = z.infer<typeof pairResponse>;
 // ---------- Configuration ----------
 
 export const port = z.number().int().min(1).max(65535);
+export const BAUD_RATES = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200] as const;
 // tcp-server: the bridge listens and the analyzer connects to it.
 // tcp-client: the bridge connects to the analyzer.
+// serial: an RS-232 port on the bridge computer (/dev/ttyUSB0, COM3).
 export const transport = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('tcp-server'), host: z.string().trim().max(255).default(''), port }),
     z.object({ kind: z.literal('tcp-client'), host: z.string().trim().min(1).max(255), port }),
+    z.object({
+        kind: z.literal('serial'),
+        path: z
+            .string()
+            .trim()
+            .min(1)
+            .max(255)
+            .regex(/^[^\0\r\n]+$/),
+        baudRate: z.union(BAUD_RATES.map((b) => z.literal(b))).default(9600),
+        dataBits: z.union([z.literal(7), z.literal(8)]).default(8),
+        parity: z.enum(['none', 'even', 'odd']).default('none'),
+        stopBits: z.union([z.literal(1), z.literal(2)]).default(1),
+    }),
 ]);
 export type Transport = z.infer<typeof transport>;
 
@@ -50,15 +65,21 @@ export const instrumentConfig = z.object({
     driver: z.enum(PROTOCOLS),
     transport,
     active: z.boolean(),
+    // ASTM analyzers that ask which tests to run for a tube.
+    hostQuery: z.boolean().default(false),
+    // For host queries: the analyzer's codes for each catalogue test.
+    orderCodes: z.record(z.string(), z.array(z.string())).default({}),
 });
 export type InstrumentConfig = z.infer<typeof instrumentConfig>;
 
+// Instruments are read one by one: an older bridge reports one it doesn't
+// understand as unsupported and keeps running the others.
 export const bridgeConfig = z.object({
     version: z.string(),
     bridge: z.object({ id, name: z.string() }),
-    instruments: z.array(instrumentConfig),
+    instruments: z.array(z.unknown()),
 });
-export type BridgeConfig = z.infer<typeof bridgeConfig>;
+export type BridgeConfig = Omit<z.infer<typeof bridgeConfig>, 'instruments'> & { instruments: unknown[] };
 
 // ---------- Heartbeat ----------
 
@@ -86,6 +107,9 @@ export const pollResponse = z.object({
     // Changes whenever this bridge's instruments change: fetch the config again.
     configVersion: z.string(),
     serverTime: z.iso.datetime(),
+    // Only for a bridge with host-query instruments: changes whenever its
+    // order cache would; fetch the orders again.
+    ordersStamp: z.string().optional(),
 });
 export type PollResponse = z.infer<typeof pollResponse>;
 
@@ -119,3 +143,33 @@ export const pushOutcome = z.object({
 });
 export type PushOutcome = z.infer<typeof pushOutcome>;
 export const pushResponse = z.object({ outcomes: z.array(pushOutcome) });
+
+// ---------- Host query (ASTM analyzers asking which tests to run) ----------
+
+// An open order as the bridge keeps it, for answering an analyzer when
+// Scopex can't be reached. Only what the analyzer needs.
+export const cachedOrder = z.object({
+    // The specimen's barcode, then the accession.
+    ids: z.array(z.string()).min(1),
+    accession: z.string(),
+    // Catalogue test codes for this specimen.
+    panels: z.array(z.string()),
+    priority: z.enum(['routine', 'urgent']),
+    patient: z.object({
+        mrn: z.string(),
+        familyName: z.string(),
+        givenName: z.string(),
+        dob: z.string(),
+        sex: z.string(),
+    }),
+});
+export type CachedOrder = z.infer<typeof cachedOrder>;
+export const ordersResponse = z.object({ stamp: z.string(), orders: z.array(cachedOrder) });
+export type OrdersResponse = z.infer<typeof ordersResponse>;
+
+export const queryRequest = z.object({
+    instrument: id,
+    ids: z.array(z.string().trim().min(1).max(80)).min(1).max(50),
+});
+export type QueryRequest = z.infer<typeof queryRequest>;
+export const queryResponse = z.object({ orders: z.array(cachedOrder) });

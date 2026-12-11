@@ -30,7 +30,7 @@ Lab bridge (Node service) ──────────────┘   push: 
 - **Docker Compose is the reference install** (a lab server or any cloud). Vercel with MongoDB Atlas is also supported.
 - **The API never holds a socket to lab devices.** Anything outbound to the lab or an EMR is an **outbox job** that the bridge leases and acknowledges. This works the same whether the API runs on Vercel, in the cloud, or in the lab, where the bridge can be another container in the same Compose file.
 - **The bridge acknowledges analyzers and EMRs only after writing to its local queue**, so it works through internet outages.
-- **Idempotency keys come from message content.** For HL7 that is the sender (MSH-3 and MSH-4), the control ID (MSH-10) and the send time (MSH-7); for ASTM it is the instrument, a hash of the records and the header time. Replays never duplicate results. Each pushed message also carries the bridge's own queue ID, so a push retried after a lost response returns the stored outcome.
+- **Idempotency keys come from message content.** For HL7 that is the sender (MSH-3 and MSH-4), the control ID (MSH-10) and the send time (MSH-7); for ASTM, which has no control ID, it is the instrument and a hash of the records other than the header and terminator (analyzers renew the header time when they resend), within 10 minutes of the first copy; the same records later are processed again (an operator's resend, or QC with the same values on another day). Replays never duplicate results. Each pushed message also carries the bridge's own queue ID, so a push retried after a lost response returns the stored outcome.
 - **No reliance on platform cron.** Expired outbox leases are reclaimed when the bridge pulls.
 
 ## Standing decisions
@@ -75,7 +75,10 @@ Lab bridge (Node service) ──────────────┘   push: 
   - **Results land per instrument**, as a draft (default) or straight to review. Preliminary or incomplete results always stay drafts. The analyzer counts as the person who entered them, so any verifier can verify them. Units must match the catalogue. A rerun into a draft overwrites that result; after submission it goes to unmatched.
   - **QC samples** (by sample-ID prefix) are stored and never matched to a patient.
   - **The raw message text is admin only**, and opening it is audited. One audit row per push, with counts, never values.
-  - **HL7 analyzer host queries** (IHE LAW QBP^Q11) come in Phase 5 with the order messages; ASTM host queries in Phase 4b.
+  - **ASTM (Phase 4b).** The E1381 link layer is in the bridge: the frame that completes a message is acknowledged only after the message is stored, and a NAK makes the analyzer send it again. E1394 records are read by the API. A repeat is recognised by the instrument and its records, without the header time, which analyzers renew when they resend, within 10 minutes. QC samples are also recognised by action code `Q`. Serial ports use `serialport`, loaded only when an instrument needs it.
+  - **ASTM host query (Phase 4b).** Answered by the bridge: Scopex is asked live (5 seconds), else the bridge's copy of open orders. A bridge gets only orders for tests in its host-query instruments' code maps, with the fields an analyzer needs. The poll carries a stamp, so the copy is fetched only when orders changed, at most once a minute. The codes asked for come from the code map, by one rule (whole-test codes, else result codes), so an order always asks for the same codes.
+  - **Version skew.** The bridge reads its instruments one by one; an instrument a bridge doesn't understand is reported as unsupported, and the rest keep running.
+  - **HL7 analyzer host queries** (IHE LAW QBP^Q11) come in Phase 5 with the order messages.
 - **Imports never overwrite silently.** Imports merge into a draft and never blank values the file doesn't have. A row is skipped if the report changed since the preview. A row, order or message is recorded as done only when it imported successfully, so a failed one can be retried.
 
 ## Phases
@@ -86,7 +89,7 @@ Lab bridge (Node service) ──────────────┘   push: 
 | 1 Foundation | Login, roles, audit log, storage adapter, single API, Docker Compose | Done |
 | 2 Core LIS | 2a: catalogue, patients, orders, specimen barcodes and browser label printing. 2b: result entry, review → verify → release, corrections, printable patient report. 2c: two-factor sign-in, tamper-evident audit log | Done |
 | 3 Imports + monorepo | 3a: workspaces and TypeScript with a `shared` package. 3b: CSV/XLSX mapping wizard for results and bulk orders, PDF attachments. 3c: HL7 file import, historical records | Done |
-| 4 Bridge + analyzers | 4a: bridge service (also a Compose service), pairing and signed requests, HL7/MLLP analyzers, simulator, instruments, message log and unmatched results. 4b: ASTM over TCP and serial, host query. 4c: ZPL label printing | 4a done |
+| 4 Bridge + analyzers | 4a: bridge service (also a Compose service), pairing and signed requests, HL7/MLLP analyzers, simulator, instruments, message log and unmatched results. 4b: ASTM over TCP and serial, host query. 4c: ZPL label printing | 4a, 4b done |
 | 5 EMR interface | ORM/OML in, ORU^R01 out with ACK, retry and dead-letter handling; file/SFTP export; resend | |
 | 6 FHIR R4 | Patient, ServiceRequest, DiagnosticReport and Observation read and search; SMART backend auth | |
 | 7 Release readiness | Backup/restore docs, monitoring hooks, load test, validation toolkit, v1.0 release | |

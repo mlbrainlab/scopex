@@ -1,14 +1,17 @@
 import { components, parseMessage, text, value } from '@scopex/shared/hl7/message';
+import { parseAstm } from '@scopex/shared/astm/records';
+import { astmSummary } from './astm.ts';
 
-// What a stored HL7 result message holds, for the message log: per order
+// What a stored HL7 (or ASTM, see astm.ts) result message holds, for the message log: per order
 // (OBR) the sample IDs and test, and each result's code, value, unit and
 // status. Patient identity (PID) is left out; the raw text has it, for admins.
 export interface MessageSummary {
     parts: { specimenIds: string[]; test: string; results: { code: string; name: string; value: string; unit: string; status: string }[] }[];
 }
 
-export function summarize(raw: string): MessageSummary | null {
+export function summarize(raw: string, protocol = 'hl7'): MessageSummary | null {
     try {
+        if (protocol === 'astm') return astmSummary(parseAstm(raw));
         const msg = parseMessage(raw);
         const enc = msg.encoding;
         const parts: MessageSummary['parts'] = [];

@@ -93,7 +93,7 @@ export default function InstrumentsPage() {
                       <strong>{i.name}</strong>
                       <span className="muted small block">
                         {t("instruments.via", { bridge: i.bridgeName })} ·{" "}
-                        {t("instruments.driver.hl7")}
+                        {t(`instruments.driver.${i.driver}`)}
                       </span>
                     </td>
                     <td data-label={t("instruments.connection")}>
@@ -148,6 +148,11 @@ export default function InstrumentsPage() {
 
 function linkText(transport) {
   if (!transport) return "";
+  if (transport.kind === "serial")
+    return t("instruments.serialOn", {
+      path: transport.path,
+      baudRate: transport.baudRate,
+    });
   return transport.kind === "tcp-client"
     ? t("instruments.connectsTo", {
         host: transport.host,
@@ -193,12 +198,21 @@ function Connection({ instrument: i }) {
   );
 }
 
+const BAUD_RATES = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200];
+
 const blank = {
   name: "",
   bridge: "",
+  driver: "hl7",
+  hostQuery: false,
   kind: "tcp-server",
   host: "",
   port: "",
+  path: "",
+  baudRate: "9600",
+  dataBits: "8",
+  parity: "none",
+  stopBits: "1",
   resultMode: "draft",
   qcPrefixes: "",
   active: true,
@@ -225,9 +239,16 @@ function InstrumentDrawer({ instrument, onClose, onSaved }) {
         ? {
             name: instrument.name,
             bridge: String(instrument.bridge),
+            driver: instrument.driver ?? "hl7",
+            hostQuery: Boolean(instrument.hostQuery),
             kind: instrument.transport?.kind ?? "tcp-server",
             host: instrument.transport?.host ?? "",
             port: String(instrument.transport?.port ?? ""),
+            path: instrument.transport?.path ?? "",
+            baudRate: String(instrument.transport?.baudRate ?? 9600),
+            dataBits: String(instrument.transport?.dataBits ?? 8),
+            parity: instrument.transport?.parity ?? "none",
+            stopBits: String(instrument.transport?.stopBits ?? 1),
             resultMode: instrument.resultMode,
             qcPrefixes: (instrument.qcPrefixes ?? []).join(", "),
             active: instrument.active,
@@ -262,12 +283,23 @@ function InstrumentDrawer({ instrument, onClose, onSaved }) {
     const body = {
       name: form.name.trim(),
       bridge: form.bridge,
-      driver: "hl7",
-      transport: {
-        kind: form.kind,
-        host: form.host.trim(),
-        port: Number(form.port),
-      },
+      driver: form.driver,
+      hostQuery: form.driver === "astm" && form.hostQuery,
+      transport:
+        form.kind === "serial"
+          ? {
+              kind: "serial",
+              path: form.path.trim(),
+              baudRate: Number(form.baudRate),
+              dataBits: Number(form.dataBits),
+              parity: form.parity,
+              stopBits: Number(form.stopBits),
+            }
+          : {
+              kind: form.kind,
+              host: form.host.trim(),
+              port: Number(form.port),
+            },
       resultMode: form.resultMode,
       qcPrefixes: form.qcPrefixes
         .split(",")
@@ -363,10 +395,26 @@ function InstrumentDrawer({ instrument, onClose, onSaved }) {
           </div>
         </div>
 
+        <div className="field">
+          <label htmlFor="i-driver">{t("instruments.driver")}</label>
+          <select
+            id="i-driver"
+            className="select"
+            value={form.driver}
+            onChange={set("driver")}
+          >
+            {["hl7", "astm"].map((d) => (
+              <option key={d} value={d}>
+                {t(`instruments.driver.${d}`)}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <fieldset className="field">
           <legend>{t("instruments.link")}</legend>
           <div className="segmented">
-            {["tcp-server", "tcp-client"].map((k) => (
+            {["tcp-server", "tcp-client", "serial"].map((k) => (
               <label
                 key={k}
                 className={form.kind === k ? "selected" : undefined}
@@ -386,41 +434,133 @@ function InstrumentDrawer({ instrument, onClose, onSaved }) {
             {t(`instruments.kind.${form.kind}.help`)}
           </span>
         </fieldset>
-        <div className="field-grid">
-          <div className="field">
-            <label htmlFor="i-host">
-              {t(
-                form.kind === "tcp-client"
-                  ? "instruments.host"
-                  : "instruments.listenHost",
-              )}
-            </label>
-            <input
-              id="i-host"
-              className="input mono"
-              value={form.host}
-              onChange={set("host")}
-              placeholder={
-                form.kind === "tcp-client"
-                  ? "192.168.1.50"
-                  : t("instruments.allAddresses")
-              }
-            />
+        {form.kind === "serial" ? (
+          <>
+            <div className="field">
+              <label htmlFor="i-path">{t("instruments.serialPath")}</label>
+              <input
+                id="i-path"
+                className="input mono"
+                value={form.path}
+                onChange={set("path")}
+                placeholder="/dev/ttyUSB0"
+                maxLength={255}
+                required
+              />
+              <span className="muted small">
+                {t("instruments.serialPathHelp")}
+              </span>
+            </div>
+            <div className="field-grid">
+              <div className="field">
+                <label htmlFor="i-baud">{t("instruments.baudRate")}</label>
+                <select
+                  id="i-baud"
+                  className="select"
+                  value={form.baudRate}
+                  onChange={set("baudRate")}
+                >
+                  {BAUD_RATES.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="i-databits">{t("instruments.dataBits")}</label>
+                <select
+                  id="i-databits"
+                  className="select"
+                  value={form.dataBits}
+                  onChange={set("dataBits")}
+                >
+                  <option value="8">8</option>
+                  <option value="7">7</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="i-parity">{t("instruments.parity")}</label>
+                <select
+                  id="i-parity"
+                  className="select"
+                  value={form.parity}
+                  onChange={set("parity")}
+                >
+                  {["none", "even", "odd"].map((p) => (
+                    <option key={p} value={p}>
+                      {t(`instruments.parity.${p}`)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="i-stopbits">{t("instruments.stopBits")}</label>
+                <select
+                  id="i-stopbits"
+                  className="select"
+                  value={form.stopBits}
+                  onChange={set("stopBits")}
+                >
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                </select>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="field-grid">
+            <div className="field">
+              <label htmlFor="i-host">
+                {t(
+                  form.kind === "tcp-client"
+                    ? "instruments.host"
+                    : "instruments.listenHost",
+                )}
+              </label>
+              <input
+                id="i-host"
+                className="input mono"
+                value={form.host}
+                onChange={set("host")}
+                placeholder={
+                  form.kind === "tcp-client"
+                    ? "192.168.1.50"
+                    : t("instruments.allAddresses")
+                }
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="i-port">{t("instruments.port")}</label>
+              <input
+                id="i-port"
+                className="input mono"
+                type="number"
+                min="1"
+                max="65535"
+                value={form.port}
+                onChange={set("port")}
+                required
+              />
+            </div>
           </div>
-          <div className="field">
-            <label htmlFor="i-port">{t("instruments.port")}</label>
+        )}
+
+        {form.driver === "astm" && (
+          <label className="check-line">
             <input
-              id="i-port"
-              className="input mono"
-              type="number"
-              min="1"
-              max="65535"
-              value={form.port}
-              onChange={set("port")}
-              required
+              type="checkbox"
+              checked={form.hostQuery}
+              onChange={set("hostQuery")}
             />
-          </div>
-        </div>
+            <span>
+              <strong>{t("instruments.hostQuery")}</strong>
+              <span className="muted small block">
+                {t("instruments.hostQueryHelp")}
+              </span>
+            </span>
+          </label>
+        )}
 
         <fieldset className="field">
           <legend>{t("instruments.results")}</legend>
@@ -461,7 +601,7 @@ function InstrumentDrawer({ instrument, onClose, onSaved }) {
           </h3>
           <p className="muted small">{t("instruments.codeMapHelp")}</p>
           {form.codeMap.length > 0 && (
-            <table className="table code-map">
+            <table className="table code-map table-cards">
               <thead>
                 <tr>
                   <th scope="col">{t("instruments.code")}</th>
@@ -479,7 +619,7 @@ function InstrumentDrawer({ instrument, onClose, onSaved }) {
                   const panel = panels.find((p) => p.code === row.panel);
                   return (
                     <tr key={i}>
-                      <td>
+                      <td data-label={t("instruments.code")}>
                         <input
                           className="input mono"
                           value={row.code}
@@ -488,7 +628,7 @@ function InstrumentDrawer({ instrument, onClose, onSaved }) {
                           maxLength={80}
                         />
                       </td>
-                      <td>
+                      <td data-label={t("instruments.test")}>
                         <select
                           className="select"
                           value={row.panel}
@@ -503,7 +643,7 @@ function InstrumentDrawer({ instrument, onClose, onSaved }) {
                           ))}
                         </select>
                       </td>
-                      <td>
+                      <td data-label={t("instruments.result")}>
                         <select
                           className="select"
                           value={row.analyte}

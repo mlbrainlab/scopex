@@ -1,9 +1,12 @@
 import net from 'node:net';
 import { MllpDecoder, frameMllp } from '@scopex/shared/hl7/mllp';
 import { hl7Now } from '@scopex/shared/hl7/ack';
+import { astmNow, fieldOf, parseAstm, repeatsOf } from '@scopex/shared/astm/records';
+import { AstmLink, type ByteStream } from './astm/link.ts';
 
 // An analyzer for development and tests: it sends HL7 result messages
-// (ORU^R01) over MLLP, with synthetic values, and reads the acknowledgements.
+// (ORU^R01) over MLLP, or ASTM results and host queries, with synthetic
+// values, and reads the acknowledgements and answers.
 // Real analyzers differ in their codes and habits; profiles for them go in
 // docs/instruments/.
 
@@ -113,6 +116,109 @@ export async function sendWhenConnected(port: number, messages: string[], timeou
         const socket = await new Promise<net.Socket>((resolve) => server.once('connection', resolve));
         try {
             return await sendOver(socket, messages, timeoutMs);
+        } finally {
+            socket.end();
+        }
+    } finally {
+        server.close();
+    }
+}
+
+// ---------- ASTM ----------
+
+// ASTM analyzers usually write powers of ten in ASCII.
+const asciiUnit = (unit: string) => unit.replace('×10¹²', '10*12').replace('×10⁹', '10*9');
+
+// An ASTM E1394 result message: header, patient, order, results,
+// terminator. qc marks a quality-control sample (action code Q).
+export function astmResults({ sampleId, results, qc = false, sentAt = astmNow(), test = 'CBC' }: { sampleId: string; results: SimResult[]; qc?: boolean; sentAt?: string; test?: string }): string {
+    return [
+        `H|\\^&|||SIMULATOR^1.0|||||||P|LIS2-A2|${sentAt}`,
+        'P|1',
+        `O|1|${sampleId}||^^^${test}|R||||||${qc ? 'Q' : 'N'}||||||||||||||F`,
+        ...results.map((r, i) => `R|${i + 1}|^^^${r.code}|${r.value}|${asciiUnit(r.unit)}||||${r.status ?? 'F'}||||${sentAt}`),
+        'L|1|N',
+    ].join('\r');
+}
+
+// A host query: which tests to run for these tubes?
+export function astmQuery(sampleIds: string[], sentAt = astmNow()): string {
+    return [`H|\\^&|||SIMULATOR^1.0|||||||P|LIS2-A2|${sentAt}`, `Q|1|${sampleIds.map((id) => `^${id}`).join('\\')}||ALL||||||||O`, 'L|1|N'].join('\r');
+}
+
+// The tests a host-query answer asks for, per tube.
+export function astmOrdersIn(answer: string): { sampleId: string; tests: string[]; reportType: string }[] {
+    const { delimiters: d, records } = parseAstm(answer);
+    return records.filter((r) => r.type === 'O').map((o) => ({ sampleId: fieldOf(o, 3, d), tests: repeatsOf(o, 5, d).map((c) => c[3] ?? '').filter(Boolean), reportType: fieldOf(o, 26, d) }));
+}
+
+const quiet = { info: () => {}, warn: () => {} };
+
+// Plays an ASTM analyzer on a connected stream: sends each message, then
+// waits for `answers` messages from the bridge (host-query answers).
+export async function astmExchange(stream: ByteStream, messages: string[], { answers = 0, timeoutMs = 30_000 } = {}): Promise<{ delivered: boolean[]; received: string[] }> {
+    const received: string[] = [];
+    const delivered: boolean[] = [];
+    let notify = () => {};
+    const link = new AstmLink(stream, {
+        log: quiet,
+        onMessage: (text) => {
+            received.push(text);
+            notify();
+            return true;
+        },
+        onSent: (_m, ok) => {
+            delivered.push(ok);
+            notify();
+        },
+    });
+    const until = (done: () => boolean) =>
+        new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('the bridge didn’t answer in time')), timeoutMs);
+            const check = () => {
+                if (!done()) return;
+                clearTimeout(timer);
+                resolve();
+            };
+            notify = check;
+            check();
+        });
+    try {
+        for (const [i, m] of messages.entries()) {
+            link.send(m);
+            await until(() => delivered.length > i);
+        }
+        await until(() => received.length >= answers);
+        // Let the bridge's EOT after its answer arrive.
+        await new Promise((r) => setTimeout(r, 50));
+    } finally {
+        link.close();
+    }
+    return { delivered, received };
+}
+
+// As an ASTM analyzer that connects to the bridge.
+export async function astmTo(host: string, port: number, messages: string[], options?: { answers?: number; timeoutMs?: number }) {
+    const socket = net.connect({ host, port });
+    await new Promise<void>((resolve, reject) => {
+        socket.once('connect', resolve);
+        socket.once('error', reject);
+    });
+    try {
+        return await astmExchange(socket, messages, options);
+    } finally {
+        socket.end();
+    }
+}
+
+// As an ASTM analyzer the bridge connects to.
+export async function astmWhenConnected(port: number, messages: string[], options?: { answers?: number; timeoutMs?: number }) {
+    const server = net.createServer();
+    await new Promise<void>((resolve) => server.listen(port, resolve));
+    try {
+        const socket = await new Promise<net.Socket>((resolve) => server.once('connection', resolve));
+        try {
+            return await astmExchange(socket, messages, options);
         } finally {
             socket.end();
         }

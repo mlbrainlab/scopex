@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { Types } from 'mongoose';
-import { Hl7Error, components, parseMessage, type Message as Hl7Message } from '@scopex/shared/hl7/message';
+import { Hl7Error, components, parseMessage } from '@scopex/shared/hl7/message';
+import { AstmError, parseAstm } from '@scopex/shared/astm/records';
+import { astmKey, astmParts, type AstmPart } from './astm.ts';
 import type { MessageOutcome, PushedMessage, PushOutcome, PushStatus } from '@scopex/shared/bridge/contract';
 import Message, { contentKey, MESSAGE_STATUSES } from '../models/Message.ts';
 import Instrument from '../models/Instrument.ts';
@@ -99,6 +101,7 @@ async function store(bridgeId: Types.ObjectId, pushed: PushedMessage, raw: strin
     return Message.create({
         direction: 'in',
         channel: 'instrument',
+        protocol: pushed.protocol,
         bridge: bridgeId,
         queueId: pushed.queueId,
         instrument: instrument?._id,
@@ -121,7 +124,7 @@ const STALE_MS = 60_000;
 export async function ingest(bridge: { _id: Types.ObjectId }, pushed: PushedMessage, retried = false): Promise<IngestOutcome> {
     const { queueId } = pushed;
     try {
-        const earlier = await Message.findOne({ bridge: bridge._id, queueId }, { status: 1, code: 1, reason: 1, createdAt: 1, instrument: 1, raw: 1 }).lean();
+        const earlier = await Message.findOne({ bridge: bridge._id, queueId }, { status: 1, code: 1, reason: 1, createdAt: 1, instrument: 1, raw: 1, protocol: 1 }).lean();
         if (earlier && earlier.status !== 'received') return outcomeOf(earlier, queueId);
         if (earlier) {
             const instrument = await loadInstrument(earlier.instrument);
@@ -133,35 +136,42 @@ export async function ingest(bridge: { _id: Types.ObjectId }, pushed: PushedMess
         const error = async (code: string, reason: string, raw = pushed.raw) => outcomeOf(await store(bridge._id, pushed, raw, { instrument, status: 'error', code, reason }), queueId);
         if (!instrument) return await error('unknown_instrument', 'This instrument isn’t set up for this bridge');
 
-        let msg: Hl7Message;
+        let ck: string;
+        let text: string;
+        let parts: (Part | AstmPart)[];
+        let base: Record<string, unknown>;
+        let recordsHash = '';
         try {
-            msg = parseMessage(pushed.raw);
+            if (pushed.protocol === 'astm') {
+                const message = parseAstm(pushed.raw);
+                text = pushed.raw;
+                parts = astmParts(message);
+                const k = astmKey(message, String(instrument._id));
+                recordsHash = k.key.controlId;
+                // ASTM has no control ID. Each arrival gets its own key; a
+                // repeat is found by the records' hash (below).
+                ck = contentKey('in', { ...k.key, sentAt: new Date(pushed.receivedAt).toISOString() });
+                base = { sender: k.sender, sentAt: k.sentAt, type: 'ASTM', recordsHash };
+            } else {
+                const msg = parseMessage(pushed.raw);
+                text = msg.text;
+                const [kind = '', event = ''] = components(msg.segments[0], 9, msg.encoding);
+                const type = [kind, event].filter(Boolean).join('^');
+                if (kind !== 'ORU' || event !== 'R01') return await error('not_oru', `Only result messages (ORU^R01) are read; this is ${type || 'not marked'}`, msg.text);
+                const key = keyOf(msg, msg.encoding);
+                parts = partsOf(msg, msg.encoding);
+                ck = contentKey('in', key);
+                base = { ...key, type };
+            }
         } catch (err) {
-            if (err instanceof Hl7Error) return await error(err.code, err.message);
+            if (err instanceof Hl7Error || err instanceof AstmError || err instanceof Problem) return await error(err.code, err.message);
             throw err;
         }
-        const enc = msg.encoding;
-        const msh = msg.segments[0];
-        const [kind = '', event = ''] = components(msh, 9, enc);
-        const type = [kind, event].filter(Boolean).join('^');
-        if (kind !== 'ORU' || event !== 'R01') return await error('not_oru', `Only result messages (ORU^R01) are read; this is ${type || 'not marked'}`, msg.text);
-
-        let key: ReturnType<typeof keyOf>;
-        let parts: Part[];
-        try {
-            key = keyOf(msg, enc);
-            parts = partsOf(msg, enc);
-        } catch (err) {
-            if (err instanceof Problem) return await error(err.code, err.message, msg.text);
-            throw err;
-        }
-        const ck = contentKey('in', key);
-        const specimenIds = [...new Set(parts.map((p) => specimenIdOf(p.target)).filter(Boolean))];
-        const base = { ...key, type, specimenIds };
-        const seen = await Message.findOne({ contentKey: ck }, { sha256: 1 }).lean();
+        base.specimenIds = [...new Set(parts.map((p) => specimenIdOf(p.target)).filter(Boolean))];
+        const seen = recordsHash ? await astmRepeatOf(instrument._id, recordsHash, new Date(pushed.receivedAt)) : await Message.findOne({ contentKey: ck }, { sha256: 1 }).lean();
         if (seen) {
-            const same = seen.sha256 === sha256(msg.text);
-            const doc = await store(bridge._id, pushed, msg.text, {
+            const same = pushed.protocol === 'astm' || seen.sha256 === sha256(text);
+            const doc = await store(bridge._id, pushed, text, {
                 instrument,
                 status: same ? 'duplicate' : 'error',
                 ...(same ? {} : { code: 'message_differs', reason: 'A different message with the same sender, control ID and time was already received. Ask the analyzer’s supplier which one is right.' }),
@@ -169,7 +179,7 @@ export async function ingest(bridge: { _id: Types.ObjectId }, pushed: PushedMess
             });
             return outcomeOf(doc, queueId);
         }
-        const doc = await store(bridge._id, pushed, msg.text, { instrument, status: 'received', extra: { ...base, contentKey: ck } });
+        const doc = await store(bridge._id, pushed, text, { instrument, status: 'received', extra: { ...base, contentKey: ck } });
         return await processStored(doc, instrument, queueId, parts);
     } catch (err) {
         // The same delivery, or the same message from another delivery,
@@ -180,11 +190,32 @@ export async function ingest(bridge: { _id: Types.ObjectId }, pushed: PushedMess
 }
 
 // The results of a stored message, each part (OBR) to its order.
-async function processStored(doc: { _id: Types.ObjectId; raw?: string | null }, instrument: InstrumentDoc, queueId: string, given?: Part[]): Promise<IngestOutcome> {
+// An ASTM analyzer that missed the bridge's acknowledgement sends the same
+// records again, often with a new header time, within seconds or minutes.
+// The same records much later are sent on purpose (an operator resending
+// after the specimen was received, or a QC sample with the same values on
+// another day), so they are processed.
+export const ASTM_REPEAT_MS = 10 * 60_000;
+function astmRepeatOf(instrument: Types.ObjectId, recordsHash: string, at: Date) {
+    return Message.findOne(
+        { instrument, recordsHash, duplicateOf: { $exists: false }, receivedAt: { $gte: new Date(at.getTime() - ASTM_REPEAT_MS), $lte: new Date(at.getTime() + ASTM_REPEAT_MS) } },
+        { sha256: 1 },
+    )
+        .sort({ receivedAt: -1 })
+        .lean();
+}
+
+// Parts of a stored message, read again.
+export function partsOfStored(doc: { raw?: string | null; protocol?: string | null }): (Part | AstmPart)[] {
+    if (doc.protocol === 'astm') return astmParts(parseAstm(String(doc.raw)));
+    const msg = parseMessage(String(doc.raw));
+    return partsOf(msg, msg.encoding);
+}
+
+async function processStored(doc: { _id: Types.ObjectId; raw?: string | null; protocol?: string | null }, instrument: InstrumentDoc, queueId: string, given?: (Part | AstmPart)[]): Promise<IngestOutcome> {
     let parts = given;
     if (!parts) {
-        const msg = parseMessage(String(doc.raw));
-        parts = partsOf(msg, msg.encoding);
+        parts = partsOfStored(doc);
         // Processed before it stopped: start the unmatched list again.
         await UnmatchedResult.deleteMany({ message: doc._id, status: 'open' });
     }
@@ -197,7 +228,7 @@ async function processStored(doc: { _id: Types.ObjectId; raw?: string | null }, 
         const n = part.target.results.length;
         counts.results += n;
         if (!n) continue;
-        if (isQc(part.target.orderIds, prefixes)) {
+        if (('qc' in part && part.qc) || isQc(part.target.orderIds, prefixes)) {
             counts.qc += n;
             continue;
         }
