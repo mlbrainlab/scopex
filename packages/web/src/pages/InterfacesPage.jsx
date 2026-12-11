@@ -304,9 +304,10 @@ function connectionOf(e) {
 function resultsOutOf(e) {
     const out = e.resultsOut;
     if (!out?.enabled) return <span className="muted">{t('interfaces.resultsOff')}</span>;
+    // One element: the phone layout gives each child of a cell a grid cell of its own.
     return (
-        <>
-            <span className="mono">{out.kind === 'file' ? t('interfaces.toFolder', { folder: out.folder }) : `${out.host}:${out.port}`}</span>
+        <div>
+            <span className="mono block">{out.kind === 'file' ? t('interfaces.toFolder', { folder: out.folder }) : `${out.host}:${out.port}`}</span>
             <span className="muted block">{out.scope === 'all' ? t('interfaces.scopeAll') : t('interfaces.scopeOrdered')}</span>
             {e.waiting > 0 && <span className="block">{t('interfaces.waitingSend', { count: e.waiting, since: formatDateTime(e.oldestWaitingAt) })}</span>}
             {e.undelivered > 0 && (
@@ -314,7 +315,7 @@ function resultsOutOf(e) {
                     {t('interfaces.undelivered', { count: e.undelivered })}
                 </a>
             )}
-        </>
+        </div>
     );
 }
 

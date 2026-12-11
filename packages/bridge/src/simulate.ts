@@ -53,7 +53,8 @@ if (values.emr && values.listen) {
         Number(values.listen),
         (hl7) => {
             const lines = hl7.split('\r');
-            const field = (seg: string, n: number) => lines.find((l) => l.startsWith(`${seg}|`))?.split('|')[n] ?? '';
+            // MSH-1 is the separator itself, so MSH's fields sit one place earlier.
+            const field = (seg: string, n: number) => lines.find((l) => l.startsWith(`${seg}|`))?.split('|')[seg === 'MSH' ? n - 1 : n] ?? '';
             const results = lines.filter((l) => l.startsWith('OBX|')).length;
             // No patient details on the screen: the control ID, placer number, test and count.
             console.log(`${field('MSH', 9)} ${field('MSH', 10)}: placer ${field('OBR', 2) || '(none)'}, test ${field('OBR', 4).split('^')[0]}, ${results} result(s), status ${field('OBR', 25)} → ${values.refuse ? 'AE' : 'AA'}`);
