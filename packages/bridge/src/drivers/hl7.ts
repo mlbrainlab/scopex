@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { Socket } from 'node:net';
+import type { ByteStream } from '../astm/link.ts';
 import { buildAck } from '@scopex/shared/hl7/ack';
 import { parseMessage, type Message } from '@scopex/shared/hl7/message';
 import { MllpDecoder, frameMllp } from '@scopex/shared/hl7/mllp';
@@ -22,7 +22,7 @@ export interface Hl7Session {
 
 const ackId = () => `SX${randomBytes(6).toString('hex').toUpperCase()}`;
 
-export function hl7Session(socket: Socket, { instrumentId, queue, log, onQueued }: Hl7Session) {
+export function hl7Session(socket: ByteStream, { instrumentId, queue, log, onQueued }: Hl7Session) {
     const decoder = new MllpDecoder(() => log.warn({ instrument: instrumentId }, 'dropped an HL7 message over 1 MB'));
     socket.on('data', (chunk: Buffer) => {
         for (const text of decoder.push(chunk)) receive(text);

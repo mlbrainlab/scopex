@@ -5,7 +5,14 @@ export const norm = (code: unknown): string => String(code ?? '').trim().toLower
 
 // Units compare after Unicode compatibility folding (the micro sign µ and the
 // Greek mu μ are the same), without spaces and case: "µmol/L" = "μmol/l".
-export const normUnit = (unit: unknown): string => String(unit ?? '').normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+// Powers of ten are written many ways, and analyzers that send plain ASCII
+// can't write ×10⁹/L: "×10⁹/L", "x10^9/L", "10*9/L" and "10^9/L" are the same.
+export const normUnit = (unit: unknown): string =>
+    String(unit ?? '')
+        .normalize('NFKC')
+        .replace(/\s+/g, '')
+        .toLowerCase()
+        .replace(/^[x×*]?10(?:\^|\*\*|\*|e)?(\d{1,2})(?=\/)/, '10^$1');
 
 export const sameUnit = (a: unknown, b: unknown): boolean => normUnit(a) === normUnit(b);
 

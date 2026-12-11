@@ -2,9 +2,14 @@ import type { KeyObject } from 'node:crypto';
 import {
     bridgeConfig,
     pairResponse,
+    ordersResponse,
     pollResponse,
     pushResponse,
+    queryResponse,
     type BridgeConfig,
+    type CachedOrder,
+    type OrdersResponse,
+    type QueryRequest,
     type PairRequest,
     type PairResponse,
     type PollRequest,
@@ -53,12 +58,12 @@ export class ApiClient {
         this.key = key;
     }
 
-    private async call<T extends z.ZodType>(method: 'GET' | 'POST', path: string, schema: T, body?: unknown): Promise<z.infer<T>> {
+    private async call<T extends z.ZodType>(method: 'GET' | 'POST', path: string, schema: T, body?: unknown, timeoutMs = TIMEOUT_MS): Promise<z.infer<T>> {
         const url = new URL(path, this.base);
         const text = body === undefined ? '' : JSON.stringify(body);
         const headers: Record<string, string> = signRequest(this.key, this.bridgeId, method, url.pathname + url.search, text);
         if (text) headers['content-type'] = 'application/json';
-        const res = await fetch(url, { method, headers, ...(text ? { body: text } : {}), signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'error' });
+        const res = await fetch(url, { method, headers, ...(text ? { body: text } : {}), signal: AbortSignal.timeout(timeoutMs), redirect: 'error' });
         return read(res, schema);
     }
 
@@ -68,6 +73,16 @@ export class ApiClient {
 
     config(): Promise<BridgeConfig> {
         return this.call('GET', '/api/v1/bridge/config', bridgeConfig);
+    }
+
+    // The open orders this bridge's host-query analyzers may ask about.
+    orders(): Promise<OrdersResponse> {
+        return this.call('GET', '/api/v1/bridge/orders', ordersResponse);
+    }
+
+    // A live host query; quick, since the analyzer is waiting.
+    async query(body: QueryRequest, timeoutMs = 5_000): Promise<CachedOrder[]> {
+        return (await this.call('POST', '/api/v1/bridge/query', queryResponse, body, timeoutMs)).orders;
     }
 
     async push(messages: PushedMessage[]): Promise<PushOutcome[]> {
