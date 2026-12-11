@@ -1,7 +1,8 @@
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { bridgeConfig, MAX_PUSH, MAX_PUSH_BYTES, type BridgeConfig, type CachedOrder, type InstrumentConfig, type PushedMessage } from '@scopex/shared/bridge/contract';
+import { BRIDGE_FEATURES, bridgeConfig, MAX_PUSH, MAX_PUSH_BYTES, printJob, type BridgeConfig, type CachedOrder, type InstrumentConfig, type PollResponse, type PrintJob, type PushedMessage } from '@scopex/shared/bridge/contract';
+import { printError, sendRaw } from './transports/printer.ts';
 import { queryAnswer } from './astm/hostQuery.ts';
 import type { SerialPortClass } from './transports/serial.ts';
 import { ApiClient, ApiError } from './client.ts';
@@ -13,8 +14,8 @@ import { VERSION } from './version.ts';
 
 // The running bridge: the instruments' links, an uploader that sends queued
 // messages to Scopex, and a poller that checks in and picks up changes to
-// the configuration. Without internet the links keep running from the last
-// configuration and messages wait in the queue.
+// the configuration and print jobs. Without internet the links keep running
+// from the last configuration and messages wait in the queue.
 
 const MAX_BACKOFF_MS = 5 * 60_000;
 const IDLE_MS = 5_000;
@@ -45,6 +46,10 @@ export class BridgeService {
     private wake: (() => void) | null = null;
     private loops: Promise<void>[] = [];
     private stopSignal = new AbortController();
+    // Print jobs run one at a time, apart from the poll, so a slow printer
+    // doesn't hold up the heartbeat.
+    private printing: Promise<void> = Promise.resolve();
+    private readonly printQueued = new Set<string>();
 
     constructor({ identity, dir, settings, log, serialPort, ordersEveryMs = 60_000 }: ServiceOptions) {
         this.ordersEveryMs = ordersEveryMs;
@@ -73,6 +78,7 @@ export class BridgeService {
         this.stopSignal.abort();
         this.wake?.();
         await Promise.allSettled(this.loops);
+        await this.printing;
         await this.instruments.stop();
         this.queue.close();
         this.log.info('bridge stopped');
@@ -83,8 +89,11 @@ export class BridgeService {
         await this.instruments.apply(config.instruments);
     }
 
-    private heartbeat() {
-        return this.client.poll({ version: VERSION, queue: this.queue.stats(), instruments: this.instruments.states() });
+    // Every heartbeat's answer may hold jobs.
+    private async heartbeat(): Promise<PollResponse> {
+        const res = await this.client.poll({ version: VERSION, features: [...BRIDGE_FEATURES], queue: this.queue.stats(), instruments: this.instruments.states() });
+        this.takeJobs(res.jobs);
+        return res;
     }
 
     // One check-in: send the heartbeat, fetch the configuration if it changed.
@@ -92,6 +101,7 @@ export class BridgeService {
     // than at the next check-in, so the Instruments page shows them at once.
     async pollOnce() {
         const res = await this.heartbeat();
+        await this.resendAcks();
         if (res.configVersion !== this.configVersion) {
             const config = await this.client.config();
             this.queue.set('config', JSON.stringify(config));
@@ -139,6 +149,70 @@ export class BridgeService {
             ids.map((id, i) => ({ id, order: found[i] ?? null })),
             codesFor,
         );
+    }
+
+    // ---------- Print jobs ----------
+
+    private takeJobs(entries: unknown[]) {
+        for (const entry of entries) {
+            const parsed = printJob.safeParse(entry);
+            if (!parsed.success) {
+                this.log.warn('a job this bridge doesn’t understand was skipped');
+                continue;
+            }
+            const job = parsed.data;
+            if (this.printQueued.has(job.id)) continue;
+            const before = this.queue.jobResult(job.id);
+            // Printed already, or failed and Scopex hasn't heard: say so again.
+            // Failed and Scopex has heard: this is the next attempt.
+            if (before && (before.ok || !before.acked)) {
+                void this.sendAck(job.id, before.ok, before.error);
+                continue;
+            }
+            this.printQueued.add(job.id);
+            this.printing = this.printing
+                .then(() => this.print(job))
+                .catch((err) => this.log.warn({ job: job.id, err: errorText(err) }, 'print job stopped'))
+                .finally(() => this.printQueued.delete(job.id));
+        }
+    }
+
+    private async print(job: PrintJob) {
+        if (!this.running) return;
+        let ok = true;
+        let error = '';
+        try {
+            await sendRaw(job.printer.host, job.printer.port, job.zpl, { signal: this.stopSignal.signal });
+        } catch (err) {
+            ok = false;
+            error = printError(err);
+            // Stopped part way: Scopex hands the job out again later.
+            if (!this.running) return;
+        }
+        this.queue.jobFinished(job.id, ok, error);
+        this.log.info({ job: job.id, labels: job.labels, ok, ...(error ? { err: error } : {}) }, ok ? 'labels printed' : 'labels not printed');
+        await this.sendAck(job.id, ok, error);
+    }
+
+    private async sendAck(id: string, ok: boolean, error: string) {
+        try {
+            await this.client.ack(id, { ok, error });
+            this.queue.jobAcked(id);
+        } catch (err) {
+            // Scopex no longer has the job: nothing to tell it.
+            if (err instanceof ApiError && err.status === 404) this.queue.jobAcked(id);
+            else this.log.warn({ job: id, err: errorText(err) }, 'could not report a print job; will try again');
+        }
+    }
+
+    // Answers that didn't reach Scopex, sent again at each poll.
+    private async resendAcks() {
+        for (const r of this.queue.unackedJobs()) if (!this.printQueued.has(r.id)) await this.sendAck(r.id, r.ok, r.error);
+    }
+
+    // Waits for the print jobs taken so far (for tests).
+    async printed() {
+        await this.printing;
     }
 
     // One upload: the oldest queued messages. Returns how many were sent.

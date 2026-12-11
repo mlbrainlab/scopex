@@ -62,6 +62,7 @@ vi.mock('./lib/api', async (importOriginal) => {
         saveSettings: vi.fn(),
         receiveByBarcode: vi.fn(),
         markLabelsPrinted: vi.fn(),
+        fetchPrinters: vi.fn(),
         fetchMe: vi.fn(),
         resetTwoFactor: vi.fn(),
         verifyAuditLog: vi.fn(),
@@ -88,6 +89,7 @@ beforeEach(() => {
     api.fetchSettings.mockResolvedValue(settings);
     api.receiveByBarcode.mockResolvedValue({ specimen: { ...detail.specimens[0], status: 'received' }, order: { accession: '261208-0001', priority: 'routine' }, patient });
     api.markLabelsPrinted.mockResolvedValue({ updated: 1 });
+    api.fetchPrinters.mockResolvedValue([]);
     api.fetchMe.mockResolvedValue({ twoFactorEnabled: false, twoFactorRequired: false });
     api.resetTwoFactor.mockResolvedValue(undefined);
     auth.session = null;

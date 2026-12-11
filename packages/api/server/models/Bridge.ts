@@ -19,6 +19,8 @@ const BridgeSchema = new mongoose.Schema(
         // The last heartbeat: the bridge's queue and each instrument's connection.
         status: {
             _id: false,
+            // What it can do beyond analyzers, such as print.
+            features: [String],
             pending: Number,
             oldestPendingAt: Date,
             instruments: [{ _id: false, id: String, state: String, detail: String, since: Date }],

@@ -659,6 +659,185 @@ describe('host query', () => {
     });
 });
 
+describe('label printers', () => {
+    let bridge, oldBridge, printer, OutboxJob, Specimen, jobTimings;
+    const poll = (b, features = ['print']) => signed(b, 'POST', '/api/v1/bridge/poll', { version: 'test', features, queue: { pending: 0, oldestPendingAt: null }, instruments: [] });
+    const ack = (b, id, body) => signed(b, 'POST', `/api/v1/bridge/jobs/${id}/ack`, body);
+    const print = (ids, p = printer) => agents.technician.post(`/api/v1/printers/${p._id}/print`).send({ specimens: ids });
+
+    beforeAll(async () => {
+        ({ default: OutboxJob } = await import('./models/OutboxJob.ts'));
+        ({ default: Specimen } = await import('./models/Specimen.js'));
+        ({ jobTimings } = await import('./bridge/jobs.ts'));
+        bridge = await pairBridge('Print PC');
+        oldBridge = await pairBridge('Old PC');
+    });
+
+    test('admins set printers up; everyone sees them; one default', async () => {
+        const body = { name: 'Reception Zebra', bridge: bridge.id, host: '10.0.0.50', dpi: 203, isDefault: true };
+        expect((await agents.technician.post('/api/v1/printers').send(body)).status).toBe(403);
+        expect((await agents.admin.post('/api/v1/printers').send({ ...body, host: 'x; rm -rf /' })).status).toBe(400);
+        const res = await agents.admin.post('/api/v1/printers').send(body);
+        expect(res.status).toBe(201);
+        expect(res.body).toMatchObject({ port: 9100, isDefault: true, bridgeName: 'Print PC', bridgeCanPrint: false });
+        printer = res.body;
+        const second = await agents.admin.post('/api/v1/printers').send({ ...body, name: 'Lab Zebra', dpi: 300 });
+        const list = (await agents.technician.get('/api/v1/printers')).body;
+        expect(list.filter((p) => p.isDefault).map((p) => p.name)).toEqual(['Lab Zebra']);
+        expect((await agents.admin.put(`/api/v1/printers/${printer._id}`).send(body)).body.isDefault).toBe(true);
+        expect((await agents.admin.get(`/api/v1/printers`)).body.find((p) => p._id === second.body._id).isDefault).toBe(false);
+        expect(await AuditLog.exists({ action: 'printer.created' })).toBeTruthy();
+    });
+
+    test('labels are queued; the job holds no patient details', async () => {
+        const order = await receivedOrder();
+        const res = await print([order.specimens[0]._id]);
+        expect(res.status).toBe(201);
+        expect(res.body).toMatchObject({ status: 'pending', labels: 1, printerName: 'Reception Zebra' });
+        const stored = await OutboxJob.findById(res.body._id).lean();
+        expect(JSON.stringify(stored)).not.toContain(order.patientFields.givenName);
+        expect(Object.keys(stored)).not.toContain('payload');
+        const created = await AuditLog.findOne({ action: 'print_job.created', entityId: res.body._id }).lean();
+        expect(created.details).toMatchObject({ labels: 1 });
+        // A bridge too old to print is given nothing, and its heartbeat says so.
+        await OutboxJob.updateOne({ _id: res.body._id }, { $set: { bridge: oldBridge.id } });
+        expect((await poll(oldBridge, [])).body.jobs).toEqual([]);
+        expect((await OutboxJob.findById(res.body._id).lean()).status).toBe('pending');
+        await OutboxJob.deleteOne({ _id: res.body._id });
+    });
+
+    test('the bridge gets the labels as ZPL; printed counts once, on its answer', async () => {
+        const order = await receivedOrder();
+        const id = order.specimens[0]._id;
+        const job = (await print([id])).body;
+        expect((await Specimen.findById(id).lean()).labelsPrinted).toBe(0);
+
+        const first = await poll(bridge);
+        expect(first.status).toBe(200);
+        expect(first.body.jobs).toHaveLength(1);
+        const sent = first.body.jobs[0];
+        expect(sent).toMatchObject({ id: job._id, kind: 'print_labels', printer: { host: '10.0.0.50', port: 9100 }, labels: 1 });
+        expect(sent.zpl).toContain(order.patientFields.familyName.toUpperCase());
+        expect(sent.zpl).toContain(`^FD>;${order.specimens[0].barcode}^FS`);
+        expect(sent.zpl).toContain('^PW400');
+        // Not answered yet: the next poll sends it again, without a new attempt.
+        const again = await poll(bridge);
+        expect(again.body.jobs.map((j) => j.id)).toEqual([job._id]);
+        expect((await OutboxJob.findById(job._id).lean()).attempts).toBe(1);
+        expect((await agents.technician.get('/api/v1/printers')).body.find((p) => p._id === printer._id).bridgeCanPrint).toBe(true);
+
+        // Another bridge can't answer for it.
+        expect((await ack(oldBridge, job._id, { ok: true })).status).toBe(404);
+        expect((await ack(bridge, job._id, { ok: true })).body.status).toBe('done');
+        expect((await ack(bridge, job._id, { ok: true })).body.status).toBe('done');
+        expect((await Specimen.findById(id).lean()).labelsPrinted).toBe(1);
+        expect((await agents.technician.get(`/api/v1/print-jobs/${job._id}`)).body).toMatchObject({ status: 'done', printed: 1 });
+        const done = await AuditLog.find({ action: 'print_job.done', entityId: job._id }).lean();
+        expect(done).toHaveLength(1);
+        expect(done[0].details).toEqual({ labels: 1 });
+        expect((await poll(bridge)).body.jobs).toEqual([]);
+    });
+
+    test('a specimen rejected after queueing isn’t printed or counted', async () => {
+        const a = await receivedOrder();
+        const b = await receivedOrder();
+        const job = (await print([a.specimens[0]._id, b.specimens[0]._id])).body;
+        expect(job.labels).toBe(2);
+        expect((await agents.technician.post(`/api/v1/specimens/${b.specimens[0]._id}/reject`).send({ reason: 'Haemolysed' })).status).toBe(200);
+        const sent = (await poll(bridge)).body.jobs[0];
+        expect(sent.labels).toBe(1);
+        expect(sent.zpl).not.toContain(b.specimens[0].barcode);
+        await ack(bridge, job._id, { ok: true });
+        expect((await Specimen.findById(a.specimens[0]._id).lean()).labelsPrinted).toBe(1);
+        expect((await Specimen.findById(b.specimens[0]._id).lean()).labelsPrinted).toBe(0);
+    });
+
+    test('a printer that fails is tried again later, then the job fails until someone retries it', async () => {
+        const order = await receivedOrder();
+        const job = (await print([order.specimens[0]._id])).body;
+        await poll(bridge);
+        expect((await ack(bridge, job._id, { ok: false, error: 'ECONNREFUSED' })).body.status).toBe('pending');
+        // Not straight away.
+        expect((await poll(bridge)).body.jobs).toEqual([]);
+        const saved = { ...jobTimings };
+        jobTimings.retryMs = 0;
+        try {
+            for (let attempt = 2; attempt <= 5; attempt++) {
+                await OutboxJob.updateOne({ _id: job._id }, { $unset: { notBefore: 1 } });
+                expect((await poll(bridge)).body.jobs.map((j) => j.id)).toEqual([job._id]);
+                await ack(bridge, job._id, { ok: false, error: 'ECONNREFUSED' });
+            }
+        } finally {
+            Object.assign(jobTimings, saved);
+        }
+        const failed = (await agents.technician.get(`/api/v1/print-jobs/${job._id}`)).body;
+        expect(failed).toMatchObject({ status: 'failed', attempts: 5, lastError: 'ECONNREFUSED' });
+        expect(await AuditLog.exists({ action: 'print_job.failed', entityId: job._id })).toBeTruthy();
+        expect((await agents.technician.get('/api/v1/print-jobs?status=failed')).status).toBe(403);
+        expect((await agents.admin.get('/api/v1/print-jobs?status=failed')).body.map((j) => j._id)).toContain(job._id);
+
+        const retried = await agents.technician.post(`/api/v1/print-jobs/${job._id}/retry`);
+        expect(retried.body).toMatchObject({ status: 'pending', attempts: 0 });
+        expect((await agents.technician.post(`/api/v1/print-jobs/${job._id}/retry`)).status).toBe(409);
+        expect((await agents.technician.post(`/api/v1/print-jobs/${job._id}/cancel`)).body.status).toBe('cancelled');
+        expect((await poll(bridge)).body.jobs).toEqual([]);
+        expect((await Specimen.findById(order.specimens[0]._id).lean()).labelsPrinted).toBe(0);
+    });
+
+    test('a lease that runs out is handed out again; a job left too long fails instead of printing late', async () => {
+        const order = await receivedOrder();
+        const job = (await print([order.specimens[0]._id])).body;
+        await poll(bridge);
+        await OutboxJob.updateOne({ _id: job._id }, { $set: { leaseUntil: new Date(Date.now() - 1000) } });
+        expect((await poll(bridge)).body.jobs.map((j) => j.id)).toEqual([job._id]);
+        expect((await OutboxJob.findById(job._id).lean()).attempts).toBe(2);
+        await ack(bridge, job._id, { ok: true });
+
+        const late = (await print([order.specimens[0]._id])).body;
+        await OutboxJob.updateOne({ _id: late._id }, { $set: { queuedAt: new Date(Date.now() - 20 * 60_000) } });
+        const read = (await agents.technician.get(`/api/v1/print-jobs/${late._id}`)).body;
+        expect(read.status).toBe('failed');
+        expect(read.lastError).toMatch(/in time/);
+        expect((await poll(bridge)).body.jobs).toEqual([]);
+
+        // Held by a bridge that went offline: when it comes back, the job fails rather than printing late.
+        const held = (await print([order.specimens[0]._id])).body;
+        await poll(bridge);
+        await OutboxJob.updateOne({ _id: held._id }, { $set: { leaseUntil: new Date(Date.now() - 1000), queuedAt: new Date(Date.now() - 20 * 60_000) } });
+        expect((await agents.technician.get(`/api/v1/print-jobs/${held._id}`)).body.status).toBe('failed');
+        expect((await poll(bridge)).body.jobs).toEqual([]);
+        // A bridge that did print it after all still says so, and it counts.
+        const before = (await Specimen.findById(order.specimens[0]._id).lean()).labelsPrinted;
+        expect((await ack(bridge, held._id, { ok: true })).body.status).toBe('done');
+        expect((await Specimen.findById(order.specimens[0]._id).lean()).labelsPrinted).toBe(before + 1);
+    });
+
+    test('a printer whose bridge hasn’t said it can print is refused', async () => {
+        const res = await agents.admin.post('/api/v1/printers').send({ name: 'Old bench', bridge: oldBridge.id, host: '10.0.0.51' });
+        await poll(oldBridge, []);
+        const order = await receivedOrder();
+        expect((await print([order.specimens[0]._id], res.body)).body.code).toBe('bridge_outdated');
+        await agents.admin.put(`/api/v1/printers/${res.body._id}`).send({ name: 'Old bench', bridge: oldBridge.id, host: '10.0.0.51', active: false });
+    });
+
+    test('labels too narrow for the barcode are refused', async () => {
+        const order = await receivedOrder();
+        expect((await agents.admin.put('/api/v1/settings').send({ label: { widthMm: 25 } })).status).toBe(200);
+        try {
+            expect((await print([order.specimens[0]._id])).body.code).toBe('label_too_narrow');
+        } finally {
+            await agents.admin.put('/api/v1/settings').send({ label: { widthMm: 50 } });
+        }
+    });
+
+    test('the audit log holds counts, never label content, and still verifies', async () => {
+        const rows = await AuditLog.find({ action: /^print_job\./ }).lean();
+        expect(rows.length).toBeGreaterThan(5);
+        expect(JSON.stringify(rows)).not.toMatch(/Bridgeman|\^XA/);
+        expect((await verifyAuditLog()).ok).toBe(true);
+    });
+});
+
 describe('pairing attempts', () => {
     test('ten wrong codes in a minute stop further attempts for a while', async () => {
         const { publicKey } = newKey();

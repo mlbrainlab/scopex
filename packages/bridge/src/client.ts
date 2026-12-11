@@ -1,6 +1,8 @@
 import type { KeyObject } from 'node:crypto';
 import {
     bridgeConfig,
+    jobAckResponse,
+    type JobAck,
     pairResponse,
     ordersResponse,
     pollResponse,
@@ -83,6 +85,11 @@ export class ApiClient {
     // A live host query; quick, since the analyzer is waiting.
     async query(body: QueryRequest, timeoutMs = 5_000): Promise<CachedOrder[]> {
         return (await this.call('POST', '/api/v1/bridge/query', queryResponse, body, timeoutMs)).orders;
+    }
+
+    // Whether a job was done; returns the job's status in Scopex.
+    async ack(id: string, body: JobAck): Promise<string> {
+        return (await this.call('POST', `/api/v1/bridge/jobs/${encodeURIComponent(id)}/ack`, jobAckResponse, body)).status;
     }
 
     async push(messages: PushedMessage[]): Promise<PushOutcome[]> {

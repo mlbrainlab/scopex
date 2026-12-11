@@ -2,7 +2,7 @@ import express, { Router, type Request } from 'express';
 import { createHash } from 'node:crypto';
 import type { Types } from 'mongoose';
 import { z } from 'zod';
-import { MAX_PUSH_BYTES, pairRequest, pollRequest, pushRequest, queryRequest, type BridgeConfig, type Transport } from '@scopex/shared/bridge/contract';
+import { jobAck, MAX_PUSH_BYTES, pairRequest, pollRequest, pushRequest, queryRequest, type BridgeConfig, type Transport } from '@scopex/shared/bridge/contract';
 import { readPublicKey } from '@scopex/shared/bridge/sign';
 import Bridge from '../models/Bridge.ts';
 import Instrument from '../models/Instrument.ts';
@@ -11,6 +11,8 @@ import { handle, Problem } from '../problem.ts';
 import { bridgeActor, hashCode, pairingFailed, pairingLimit, requireBridge } from '../bridge/auth.ts';
 import { ingest } from '../bridge/ingest.ts';
 import { openOrders, orderCodes, ordersStamp, queryOrders } from '../bridge/orders.ts';
+import { ackJob, leaseJobs } from '../bridge/jobs.ts';
+import mongoose from 'mongoose';
 
 // The API the lab bridge calls: /api/v1/bridge/*. Mounted before the app's
 // JSON parser, because every request but pairing is signed over its exact
@@ -106,6 +108,7 @@ export function bridgeApiRouter() {
                         lastSeenAt: new Date(),
                         version: body.version,
                         status: {
+                            features: body.features,
                             pending: body.queue.pending,
                             oldestPendingAt: body.queue.oldestPendingAt ? new Date(body.queue.oldestPendingAt) : undefined,
                             instruments: body.instruments.map((i) => ({ ...i, since: new Date(i.since) })),
@@ -115,7 +118,10 @@ export function bridgeApiRouter() {
             );
             const config = await bridgeConfig(bridge);
             const stamp = await ordersStamp(bridge._id);
-            res.json({ configVersion: config.version, serverTime: new Date().toISOString(), ...(stamp ? { ordersStamp: stamp } : {}) });
+            // Print jobs only for a bridge that can print: an older one would
+            // hold them until they failed.
+            const jobs = body.features.includes('print') ? await leaseJobs(bridge) : [];
+            res.json({ configVersion: config.version, serverTime: new Date().toISOString(), ...(stamp ? { ordersStamp: stamp } : {}), jobs });
         }),
     );
 
@@ -189,6 +195,19 @@ export function bridgeApiRouter() {
             });
             await Bridge.updateOne({ _id: bridge._id }, { $set: { lastSeenAt: new Date() } });
             res.json({ outcomes: outcomes.map(({ counts: _counts, ...o }) => o) });
+        }),
+    );
+
+    // The bridge's answer for a job it was given.
+    router.post(
+        '/jobs/:id/ack',
+        handle(async (req, res) => {
+            const bridge = req.bridge!;
+            const body = parse(jobAck, req);
+            const id = String(req.params.id);
+            const status = mongoose.isValidObjectId(id) ? await ackJob(bridge, id, body) : null;
+            if (!status) throw new Problem(404, 'not_found', 'No such job for this bridge');
+            res.json({ status });
         }),
     );
 

@@ -142,6 +142,27 @@ The bridge opens the port again every 5 seconds while it can't. The Instruments 
 
 For instruments that answer host queries, the bridge keeps a copy of the open orders it may be asked about: orders with a specimen collected or received in the last 7 days, for the tests in those instruments' analyzer codes. For each it keeps the barcode and accession, the tests, the priority, and the patient's MRN, name, date of birth and sex. That is what the analyzer needs, and nothing more. The copy is replaced when the orders change (at most once a minute), nothing in it is older than 7 days, and it is deleted when no instrument on the bridge uses host query. Each fetch is recorded in the audit log, with the number of orders only. Treat the bridge computer as holding patient data: keep it in the lab, with its disk encrypted where you can.
 
+## Label printers
+
+Zebra-compatible label printers on the lab network print specimen labels as ZPL, sent by the bridge to the printer's raw port. Labels need a bridge from Phase 4c or later; **Admin → Label printers** says when a bridge needs updating.
+
+1. Give the printer a fixed IP address, and check that the bridge computer can reach it on port 9100.
+2. In Scopex, open **Admin → Label printers → Add printer**: the bridge, the printer's address, and its resolution (203 or 300 dpi, on the printer's label or configuration printout). Tick **Default printer** for the one chosen first.
+3. The label size comes from **Lab settings → Labels**. The barcode's bars must be at least 2 dots wide, so at 203 dpi labels narrower than about 31 mm are refused; 300 dpi printers take labels from about 21 mm.
+4. On an order's **Print labels** page, **Print on <printer>** sends the labels. The page shows when they printed. Labels count as printed only once the bridge has sent them to the printer.
+
+If the printer can't be reached, the bridge tries again a few times. After 5 tries, or if the bridge hasn't printed the labels within 15 minutes (for example because it is offline), the job fails instead of printing late. Failed jobs are listed on the printers page to try again. Zebra printers don't report paper or ribbon problems back over this connection, so a job counts as printed when the printer has received it.
+
+The printer's built-in font prints Latin letters. Names in other scripts, such as Arabic, don't print correctly with it; the MRN and the barcode do. For those names, print from the browser.
+
+To try it without a printer, the simulator can act as one and save each job's ZPL in a folder:
+
+```bash
+npm run simulate -- --printer 9100 --out ./printed
+```
+
+Then add a printer at the bridge computer's address, port 9100.
+
 ## Checking it works
 
 The repository includes an analyzer simulator, which sends synthetic results:

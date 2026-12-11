@@ -1886,6 +1886,39 @@ fieldset.field legend,
 .labels-toolbar .btn-primary {
     margin-left: auto;
 }
+.labels-toolbar {
+    flex-wrap: wrap;
+}
+.labels-actions {
+    margin-left: auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.labels-actions .select {
+    width: auto;
+    max-width: 240px;
+}
+.labels-status {
+    margin: 0;
+    padding: 10px 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-sunken);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.text-warning {
+    color: var(--pending);
+}
+.text-danger {
+    color: var(--danger);
+}
+.section-gap {
+    margin-top: 28px;
+}
 .labels-sheet {
     display: flex;
     flex-wrap: wrap;
@@ -1932,6 +1965,7 @@ fieldset.field legend,
 }
 
 @media print {
+    .labels-status,
     .labels-toolbar {
         display: none;
     }

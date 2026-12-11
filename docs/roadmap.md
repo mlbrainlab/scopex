@@ -77,6 +77,14 @@ Lab bridge (Node service) ──────────────┘   push: 
   - **The raw message text is admin only**, and opening it is audited. One audit row per push, with counts, never values.
   - **ASTM (Phase 4b).** The E1381 link layer is in the bridge: the frame that completes a message is acknowledged only after the message is stored, and a NAK makes the analyzer send it again. E1394 records are read by the API. A repeat is recognised by the instrument and its records, without the header time, which analyzers renew when they resend, within 10 minutes. QC samples are also recognised by action code `Q`. Serial ports use `serialport`, loaded only when an instrument needs it.
   - **ASTM host query (Phase 4b).** Answered by the bridge: Scopex is asked live (5 seconds), else the bridge's copy of open orders. A bridge gets only orders for tests in its host-query instruments' code maps, with the fields an analyzer needs. The poll carries a stamp, so the copy is fetched only when orders changed, at most once a minute. The codes asked for come from the code map, by one rule (whole-test codes, else result codes), so an order always asks for the same codes.
+  - **ZPL label printing (Phase 4c).** Labels go to Zebra-compatible printers as ZPL over the printer's raw port (9100), through the bridge, as **outbox jobs**:
+    - The bridge leases jobs when it polls. Jobs it holds but hasn't answered for are sent again at each poll (the answer may have been lost), and the bridge remembers which it already printed, so a lost answer doesn't print twice.
+    - A lease not answered within 2 minutes goes back to pending. A printer failure is tried again after 30 seconds times the attempts so far. After 5 attempts the job fails and waits on the printers page for a retry. A job not printed within 15 minutes of being queued fails instead of printing late.
+    - **The job stores the printer and specimen ids only.** The ZPL, with the patient's name, is built when the job is handed to the bridge and never stored (the plan said the payload would be cleared after printing; not storing it at all is stricter). The specimens actually sent are saved on the job, and `labelsPrinted` counts those, once, when the bridge says they printed.
+    - Success means every byte reached the printer's socket and it closed without an error; Zebra printers send no acknowledgement, so paper and ribbon problems aren't seen.
+    - **Text is escaped** with `^FH`: `^`, `~`, `_` and `\` become hex, so a name can't start a ZPL command. The barcode is Code 128 set C (`>;`), with bars at least 2 dots wide; a label too narrow for that is refused when the job is created.
+    - Label content never goes to an outside renderer. The printer's built-in font prints Latin text; names in other scripts (Arabic, for example) need a downloaded font, which is not in Phase 4. The MRN and barcode digits always print.
+    - Print jobs go only to a bridge that says it can print, so an older bridge doesn't hold them.
   - **Version skew.** The bridge reads its instruments one by one; an instrument a bridge doesn't understand is reported as unsupported, and the rest keep running.
   - **HL7 analyzer host queries** (IHE LAW QBP^Q11) come in Phase 5 with the order messages.
 - **Imports never overwrite silently.** Imports merge into a draft and never blank values the file doesn't have. A row is skipped if the report changed since the preview. A row, order or message is recorded as done only when it imported successfully, so a failed one can be retried.
@@ -89,7 +97,7 @@ Lab bridge (Node service) ──────────────┘   push: 
 | 1 Foundation | Login, roles, audit log, storage adapter, single API, Docker Compose | Done |
 | 2 Core LIS | 2a: catalogue, patients, orders, specimen barcodes and browser label printing. 2b: result entry, review → verify → release, corrections, printable patient report. 2c: two-factor sign-in, tamper-evident audit log | Done |
 | 3 Imports + monorepo | 3a: workspaces and TypeScript with a `shared` package. 3b: CSV/XLSX mapping wizard for results and bulk orders, PDF attachments. 3c: HL7 file import, historical records | Done |
-| 4 Bridge + analyzers | 4a: bridge service (also a Compose service), pairing and signed requests, HL7/MLLP analyzers, simulator, instruments, message log and unmatched results. 4b: ASTM over TCP and serial, host query. 4c: ZPL label printing | 4a, 4b done |
+| 4 Bridge + analyzers | 4a: bridge service (also a Compose service), pairing and signed requests, HL7/MLLP analyzers, simulator, instruments, message log and unmatched results. 4b: ASTM over TCP and serial, host query. 4c: ZPL label printing through outbox jobs | Done |
 | 5 EMR interface | ORM/OML in, ORU^R01 out with ACK, retry and dead-letter handling; file/SFTP export; resend | |
 | 6 FHIR R4 | Patient, ServiceRequest, DiagnosticReport and Observation read and search; SMART backend auth | |
 | 7 Release readiness | Backup/restore docs, monitoring hooks, load test, validation toolkit, v1.0 release | |
@@ -117,7 +125,7 @@ Built up over Phases 2–5:
 - **Accession numbers** are `YYMMDD-NNNN`, from an atomic per-day counter in the lab's timezone.
 - **One barcode per specimen container.** It is 12 digits: the accession plus a two-digit container index, encoded as Code 128 set C.
 - **Phase 2** prints from the browser with label-sized print CSS. This works with any printer the operating system knows, including label printers.
-- **Phase 4** adds direct ZPL printing through the bridge.
+- **Phase 4** adds direct ZPL printing through the bridge (Settings → Label printers), using the same label settings.
 - **The label layout is configurable per lab.**
 
 ## Open items for later phases

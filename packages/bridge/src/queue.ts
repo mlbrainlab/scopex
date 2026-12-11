@@ -16,6 +16,13 @@ export interface InboundRow {
     attempts: number;
 }
 
+export interface JobResult {
+    id: string;
+    ok: boolean;
+    error: string;
+    acked: boolean;
+}
+
 export interface QueueStats {
     pending: number;
     oldestPendingAt: string | null;
@@ -44,6 +51,13 @@ export class Queue {
             CREATE INDEX IF NOT EXISTS inbound_pending ON inbound (status, received_at);
             CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, data TEXT NOT NULL, fetched_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS jobs (
+                id TEXT PRIMARY KEY,
+                ok INTEGER NOT NULL,
+                error TEXT NOT NULL DEFAULT '',
+                acked INTEGER NOT NULL DEFAULT 0,
+                finished_at TEXT NOT NULL
+            );
         `);
     }
 
@@ -96,6 +110,7 @@ export class Queue {
         // Patient details for host queries: none older than a week, even
         // when Scopex hasn't been reachable to replace them.
         this.db.prepare('DELETE FROM orders WHERE fetched_at < ?').run(new Date(now - 7 * 86_400_000).toISOString());
+        this.db.prepare('DELETE FROM jobs WHERE acked = 1 AND finished_at < ?').run(new Date(now - 7 * 86_400_000).toISOString());
         return { cleared: Number(cleared), removed: Number(removed) };
     }
 
@@ -122,6 +137,35 @@ export class Queue {
     findOrder(id: string): CachedOrder | null {
         const row = this.db.prepare('SELECT data FROM orders WHERE id = ?').get(orderKey(id)) as { data: string } | undefined;
         return row ? (JSON.parse(row.data) as CachedOrder) : null;
+    }
+
+    // ---------- Jobs: what happened to each, until Scopex has heard ----------
+    // A job Scopex sends again after it was printed (the answer was lost) is
+    // answered again rather than printed twice. Only the outcome is kept,
+    // never the labels.
+
+    jobResult(id: string): JobResult | null {
+        const row = this.db.prepare('SELECT id, ok, error, acked FROM jobs WHERE id = ?').get(id) as { id: string; ok: number; error: string; acked: number } | undefined;
+        return row ? { id: row.id, ok: Boolean(row.ok), error: row.error, acked: Boolean(row.acked) } : null;
+    }
+
+    jobFinished(id: string, ok: boolean, error = '', now = new Date()) {
+        this.db
+            .prepare('INSERT INTO jobs (id, ok, error, acked, finished_at) VALUES (?, ?, ?, 0, ?) ON CONFLICT(id) DO UPDATE SET ok = excluded.ok, error = excluded.error, acked = 0, finished_at = excluded.finished_at')
+            .run(id, ok ? 1 : 0, error.slice(0, 300), now.toISOString());
+    }
+
+    jobAcked(id: string) {
+        this.db.prepare('UPDATE jobs SET acked = 1 WHERE id = ?').run(id);
+    }
+
+    unackedJobs(): JobResult[] {
+        return (this.db.prepare('SELECT id, ok, error, acked FROM jobs WHERE acked = 0 ORDER BY finished_at').all() as { id: string; ok: number; error: string; acked: number }[]).map((r) => ({
+            id: r.id,
+            ok: Boolean(r.ok),
+            error: r.error,
+            acked: false,
+        }));
     }
 
     get(key: string): string | null {

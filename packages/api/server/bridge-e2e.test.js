@@ -9,7 +9,7 @@ import { ApiClient } from '@scopex/bridge/client';
 import { saveIdentity, loadIdentity } from '@scopex/bridge/config';
 import { createLog } from '@scopex/bridge/log';
 import { BridgeService } from '@scopex/bridge/service';
-import { astmOrdersIn, astmQuery, astmResults, astmTo, bloodCount, oruMessage, sendTo, sendWhenConnected } from '@scopex/bridge/simulator';
+import { astmOrdersIn, astmQuery, astmResults, astmTo, bloodCount, fakePrinter, labelCount, oruMessage, sendTo, sendWhenConnected } from '@scopex/bridge/simulator';
 import { startTestApp } from './test-helpers.js';
 
 // The whole path over real sockets: a simulated analyzer → the lab bridge →
@@ -173,4 +173,59 @@ describe('ASTM analyzer → bridge → Scopex', () => {
             server = await listen(port);
         }
     }, 45_000);
+});
+
+describe('Scopex → bridge → label printer', () => {
+    let printer, printerPort, fake, Specimen;
+    const jobs = [];
+
+    beforeAll(async () => {
+        ({ default: Specimen } = await import('./models/Specimen.js'));
+        printerPort = await freePort();
+        fake = await fakePrinter(printerPort, (zpl) => jobs.push(zpl));
+        const res = await agents.admin.post('/api/v1/printers').send({ name: 'Bench Zebra', bridge: loadIdentity(dir).bridgeId, host: '127.0.0.1', port: printerPort, dpi: 203, isDefault: true });
+        expect(res.status).toBe(201);
+        printer = res.body;
+    });
+    afterAll(async () => {
+        await new Promise((r) => fake?.close(r));
+    });
+
+    test('labels print on the printer, and count as printed once the bridge says so', async () => {
+        const order = await receivedOrder(6);
+        const job = (await agents.technician.post(`/api/v1/printers/${printer._id}/print`).send({ specimens: order.specimens.map((s) => s._id) })).body;
+        expect(job.status).toBe('pending');
+        const done = await until(async () => {
+            const j = (await agents.technician.get(`/api/v1/print-jobs/${job._id}`)).body;
+            return j.status === 'done' && j;
+        });
+        expect(done.printed).toBe(order.specimens.length);
+        expect(jobs).toHaveLength(1);
+        expect(labelCount(jobs[0])).toBe(order.specimens.length);
+        expect(jobs[0]).toContain('WIRE, Eve6');
+        expect(jobs[0]).toContain(`^FD>;${order.specimens[0].barcode}^FS`);
+        expect((await Specimen.findById(order.specimens[0]._id).lean()).labelsPrinted).toBe(1);
+        // The bridge keeps the outcome only, not the labels.
+        expect(service.queue.jobResult(job._id)).toMatchObject({ ok: true, acked: true });
+
+        // Scopex never heard (its answer was lost): the job comes back, and
+        // the bridge answers again without printing twice.
+        const OutboxJob = (await import('./models/OutboxJob.ts')).default;
+        await OutboxJob.updateOne({ _id: job._id }, { $set: { status: 'leased', leaseUntil: new Date(Date.now() + 60_000) } });
+        await until(async () => (await OutboxJob.findById(job._id).lean()).status === 'done');
+        expect(jobs).toHaveLength(1);
+    }, 30_000);
+
+    test('a printer that can’t be reached: the job waits with the reason, and nothing is counted', async () => {
+        await new Promise((r) => fake.close(r));
+        const order = await receivedOrder(7);
+        const job = (await agents.technician.post(`/api/v1/printers/${printer._id}/print`).send({ specimens: [order.specimens[0]._id] })).body;
+        const waiting = await until(async () => {
+            const j = (await agents.technician.get(`/api/v1/print-jobs/${job._id}`)).body;
+            return j.lastError && j;
+        });
+        expect(waiting).toMatchObject({ status: 'pending', lastError: 'ECONNREFUSED' });
+        expect((await Specimen.findById(order.specimens[0]._id).lean()).labelsPrinted).toBe(0);
+        await agents.technician.post(`/api/v1/print-jobs/${job._id}/cancel`);
+    }, 30_000);
 });

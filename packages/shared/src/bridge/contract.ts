@@ -93,8 +93,13 @@ export const instrumentState = z.object({
 });
 export type InstrumentState = z.infer<typeof instrumentState>;
 
+// What a bridge can do beyond analyzers. Scopex sends print jobs only to a
+// bridge that says it can print (older bridges say nothing).
+export const BRIDGE_FEATURES = ['print'] as const;
+
 export const pollRequest = z.object({
     version: z.string().max(40),
+    features: z.array(z.string().max(40)).max(20).default([]),
     queue: z.object({
         pending: z.number().int().nonnegative(),
         oldestPendingAt: z.iso.datetime().nullable(),
@@ -110,8 +115,34 @@ export const pollResponse = z.object({
     // Only for a bridge with host-query instruments: changes whenever its
     // order cache would; fetch the orders again.
     ordersStamp: z.string().optional(),
+    // Jobs leased to this bridge: new ones, and ones it holds but hasn't
+    // answered yet (in case the last answer never reached it). Read one by
+    // one with printJob.
+    jobs: z.array(z.unknown()).default([]),
 });
 export type PollResponse = z.infer<typeof pollResponse>;
+
+// ---------- Jobs: work Scopex gives the bridge ----------
+
+export const MAX_ZPL = 1_000_000;
+// Specimen labels for a printer on the lab network, as ZPL to send to its
+// raw port (9100).
+export const printJob = z.object({
+    id,
+    kind: z.literal('print_labels'),
+    printer: z.object({ host: z.string().trim().min(1).max(255), port }),
+    zpl: z.string().min(1).max(MAX_ZPL),
+    labels: z.number().int().positive(),
+});
+export type PrintJob = z.infer<typeof printJob>;
+
+export const jobAck = z.object({
+    ok: z.boolean(),
+    // Why it failed, such as "connection refused". Never label content.
+    error: z.string().max(300).default(''),
+});
+export type JobAck = z.input<typeof jobAck>;
+export const jobAckResponse = z.object({ status: z.string() });
 
 // ---------- Messages from analyzers ----------
 
