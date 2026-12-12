@@ -107,9 +107,15 @@ export type InstrumentState = z.infer<typeof instrumentState>;
 
 // What a bridge can do beyond analyzers. Scopex sends print jobs only to a
 // bridge that says it can print; emr-orders: it listens for EMR orders;
-// emr-results: it sends results to EMRs (MLLP, or files in a folder)
-// (older bridges say nothing).
-export const BRIDGE_FEATURES = ['print', 'emr-orders', 'emr-results'] as const;
+// emr-results: it sends results to EMRs (MLLP, or files in a folder);
+// emr-sftp: also to an SFTP server (older bridges say nothing).
+export const BRIDGE_FEATURES = ['print', 'emr-orders', 'emr-results', 'emr-sftp'] as const;
+
+// The bridge's own SSH public key (OpenSSH, Ed25519), for SFTP servers to
+// let it in. Its private key never leaves the bridge.
+export const SSH_PUBLIC_KEY = /^ssh-ed25519 [A-Za-z0-9+/]{68}(?: [A-Za-z0-9._@-]{0,40})?$/;
+// An SFTP server's host key, as ssh-keygen -l shows it.
+export const HOST_KEY = /^SHA256:[A-Za-z0-9+/]{43}$/;
 
 export const pollRequest = z.object({
     version: z.string().max(40),
@@ -119,6 +125,7 @@ export const pollRequest = z.object({
         oldestPendingAt: z.iso.datetime().nullable(),
     }),
     instruments: z.array(instrumentState).max(200),
+    sshKey: z.string().regex(SSH_PUBLIC_KEY).optional(),
 });
 export type PollRequest = z.infer<typeof pollRequest>;
 
@@ -165,17 +172,30 @@ export const jobAckResponse = z.object({ status: z.string() });
 
 // A folder under the bridge's export folder: plain names, no "..".
 export const EXPORT_FOLDER = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}(\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}){0,4}$/;
+// A folder on an SFTP server: absolute or from the login folder, plain
+// names, no "..".
+export const SFTP_FOLDER = /^(\/|(\/?[A-Za-z0-9_-][A-Za-z0-9._-]{0,63})(\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}){0,7})$/;
+export const SFTP_USER = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$/;
 // HL7 control IDs Scopex makes: also the file name of a file delivery.
 export const CONTROL_ID = /^[A-Za-z0-9_-]{1,40}$/;
 
 // An ORU^R01 to send: over MLLP to the EMR (then wait for its ACK naming
-// controlId), or written as <controlId>.hl7 in a folder.
+// controlId), or written as <controlId>.hl7 in a folder, here or on an SFTP
+// server.
 export const delivery = z.object({
     id,
     kind: z.literal('send_hl7'),
     target: z.discriminatedUnion('kind', [
         z.object({ kind: z.literal('mllp'), host: z.string().trim().min(1).max(255), port }),
         z.object({ kind: z.literal('file'), folder: z.string().regex(EXPORT_FOLDER) }),
+        z.object({
+            kind: z.literal('sftp'),
+            host: z.string().trim().min(1).max(255),
+            port,
+            username: z.string().regex(SFTP_USER),
+            folder: z.string().regex(SFTP_FOLDER),
+            hostKey: z.string().regex(HOST_KEY),
+        }),
     ]),
     controlId: z.string().regex(CONTROL_ID),
     hl7: z.string().min(1).max(MAX_ZPL),

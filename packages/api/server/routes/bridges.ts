@@ -32,6 +32,7 @@ export function bridgeView(b: Record<string, any>, instruments = 0) {
         hostname: b.hostname,
         version: b.version,
         lastSeenAt: b.lastSeenAt,
+        sshKey: b.sshKey ?? '',
         status: b.status,
         revokedAt: b.revokedAt,
         revokedBy: b.revokedBy,

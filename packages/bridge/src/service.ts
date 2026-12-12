@@ -1,9 +1,10 @@
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { BRIDGE_FEATURES, bridgeConfig, delivery as deliverySchema, MAX_PUSH, MAX_PUSH_BYTES, printJob, type BridgeConfig, type Delivery, type CachedOrder, type InstrumentConfig, type PollResponse, type PrintJob, type PushedMessage } from '@scopex/shared/bridge/contract';
+import { BRIDGE_FEATURES, SSH_PUBLIC_KEY, bridgeConfig, delivery as deliverySchema, MAX_PUSH, MAX_PUSH_BYTES, printJob, type BridgeConfig, type Delivery, type CachedOrder, type InstrumentConfig, type PollResponse, type PrintJob, type PushedMessage } from '@scopex/shared/bridge/contract';
 import { printError, sendRaw } from './transports/printer.ts';
 import { sendMllp, writeExport, type SendOutcome } from './transports/emr.ts';
+import { loadSshKey, sendSftp, type SshKey } from './transports/sftp.ts';
 import type { SerialPortClass } from './transports/serial.ts';
 import { ApiClient, ApiError } from './client.ts';
 import { Instruments } from './instruments.ts';
@@ -65,6 +66,9 @@ export class BridgeService {
     private sending: Promise<void> = Promise.resolve();
     private readonly sendQueued = new Set<string>();
     private readonly exportDir: string;
+    private readonly dir: string;
+    // For SFTP servers: loaded (or made) at start.
+    private sshKey: SshKey | null = null;
     // EMRs (host:port) that couldn't be reached, until when.
     private readonly downUntil = new Map<string, number>();
     // Changeable for tests.
@@ -75,6 +79,7 @@ export class BridgeService {
         this.log = log;
         this.settings = settings;
         this.exportDir = settings.exportDir || path.join(dir, 'export');
+        this.dir = dir;
         this.queue = new Queue(path.join(dir, 'queue.db'));
         this.client = new ApiClient(identity.url, identity.bridgeId, privateKeyOf(identity));
         this.instruments = new Instruments(this.queue, log, () => this.wake?.(), { hostQuery: (i, ids) => this.answerQuery(i, ids), ...(serialPort ? { serialPort } : {}) });
@@ -83,6 +88,14 @@ export class BridgeService {
 
     async start() {
         this.running = true;
+        try {
+            this.sshKey = await loadSshKey(this.dir);
+            // Scopex takes only an Ed25519 key: one put here by hand that
+            // isn't still works for SFTP, but isn't shown in Scopex.
+            if (!SSH_PUBLIC_KEY.test(this.sshKey.publicKey)) this.log.warn('the SSH key isn’t Ed25519; Scopex won’t show it (scopex-bridge ssh-key prints it)');
+        } catch (err) {
+            this.log.error({ err: errorText(err) }, 'could not load the SSH key; results can’t go to SFTP servers');
+        }
         // The last configuration Scopex sent, so instruments run before the
         // first poll, and through an outage.
         const cached = this.queue.get('config');
@@ -115,7 +128,7 @@ export class BridgeService {
 
     // Every heartbeat's answer may hold jobs.
     private async heartbeat(): Promise<PollResponse> {
-        const res = await this.client.poll({ version: VERSION, features: [...BRIDGE_FEATURES], queue: this.queue.stats(), instruments: [...this.instruments.states(), ...this.endpoints.states()] });
+        const res = await this.client.poll({ version: VERSION, features: [...BRIDGE_FEATURES], queue: this.queue.stats(), instruments: [...this.instruments.states(), ...this.endpoints.states()], ...(this.sshKey && SSH_PUBLIC_KEY.test(this.sshKey.publicKey) ? { sshKey: this.sshKey.publicKey } : {}) });
         this.takeJobs(res.jobs);
         this.takeDeliveries(res.deliveries);
         return res;
@@ -265,15 +278,18 @@ export class BridgeService {
 
     private async deliver(d: Delivery, key: string) {
         if (!this.running) return;
-        const target = d.target.kind === 'mllp' ? `${d.target.host}:${d.target.port}` : `file:${d.target.folder}`;
+        const t = d.target;
+        const target = t.kind === 'mllp' ? `${t.host}:${t.port}` : t.kind === 'sftp' ? `sftp:${t.host}:${t.port}` : `file:${t.folder}`;
         // An EMR that couldn't be reached a moment ago isn't tried again for
         // each message in a backlog.
         const down = (this.downUntil.get(target) ?? 0) > Date.now();
         const result: SendOutcome = down
             ? { outcome: 'failed', ackCode: '', text: 'not tried: the EMR couldn’t be reached a moment ago', unreachable: true }
-            : d.target.kind === 'mllp'
-              ? await sendMllp(d.target.host, d.target.port, d.hl7, d.controlId, { ackTimeoutMs: this.ackTimeoutMs, signal: this.stopSignal.signal })
-              : await writeExport(this.exportDir, d.target.folder, d.controlId, d.hl7);
+            : t.kind === 'mllp'
+              ? await sendMllp(t.host, t.port, d.hl7, d.controlId, { ackTimeoutMs: this.ackTimeoutMs, signal: this.stopSignal.signal })
+              : t.kind === 'sftp'
+                ? await sendSftp(t, d.controlId, d.hl7, { key: this.sshKey, timeoutMs: this.ackTimeoutMs, signal: this.stopSignal.signal })
+                : await writeExport(this.exportDir, t.folder, d.controlId, d.hl7);
         // Stopped part way: Scopex hands it out again later.
         if (!this.running && result.outcome === 'failed') return;
         if (result.unreachable && !down) this.downUntil.set(target, Date.now() + DOWN_MS);

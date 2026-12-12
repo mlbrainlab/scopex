@@ -16,6 +16,8 @@ const BridgeSchema = new mongoose.Schema(
         hostname: { type: String, default: '' },
         version: { type: String, default: '' },
         lastSeenAt: Date,
+        // Its SSH public key (OpenSSH), for EMR SFTP servers to let it in.
+        sshKey: { type: String, default: '' },
         // The last heartbeat: the bridge's queue and each instrument's connection.
         status: {
             _id: false,

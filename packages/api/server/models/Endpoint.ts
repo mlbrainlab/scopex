@@ -27,12 +27,17 @@ const EndpointSchema = new mongoose.Schema(
         resultsOut: {
             _id: false,
             enabled: { type: Boolean, default: false },
-            kind: { type: String, enum: ['mllp', 'file'], default: 'mllp' },
-            // mllp: the EMR's address and port, which the bridge connects to.
+            kind: { type: String, enum: ['mllp', 'file', 'sftp'], default: 'mllp' },
+            // mllp, sftp: the EMR's address and port, which the bridge connects to.
             host: { type: String, default: '' },
             port: Number,
-            // file: a folder under the bridge's export folder.
+            // file: a folder under the bridge's export folder; sftp: a folder
+            // on the SFTP server.
             folder: { type: String, default: '' },
+            // sftp: the user the bridge logs in as (with its own SSH key), and
+            // the server's host key (SHA256:…): no other server is trusted.
+            username: { type: String, default: '' },
+            hostKey: { type: String, default: '' },
             // ordered: results of orders this EMR sent; all: every order's.
             scope: { type: String, enum: ['ordered', 'all'], default: 'ordered' },
         },

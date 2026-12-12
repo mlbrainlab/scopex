@@ -202,6 +202,7 @@ An EMR interface can also get the results: when a test's results are released, t
 
 1. Edit the interface and tick **Send released results to this EMR**. Choose how:
    - **MLLP**: the EMR's address and port. The bridge connects to the EMR for each message and waits up to 30 seconds for its acknowledgement. `AA` means delivered; `AE` or `AR` means the EMR refused them, and they are listed for someone to look at.
+   - **Files on an SFTP server**: see below.
    - **Files in a folder**: a folder name inside the bridge's export folder (`SCOPEX_EXPORT_DIR`, by default `export` in the data folder). Each message is written as `<control ID>.hl7`, first under a temporary name, so a program watching the folder never reads half a message. Files are readable by the bridge's user and its group (0640), so run the program that collects them in the same group.
 2. Choose **Which results**: those of the orders this EMR sent, or every order's (orders made in the lab too). Historical records go only when exporting them is turned on in lab settings.
 3. Map the test codes as for orders: the EMR's code goes in OBR-4.
@@ -225,7 +226,22 @@ npm run simulate -- --emr --listen 6662
 npm run simulate -- --emr --listen 6662 --refuse
 ```
 
-SFTP delivery is planned for later. Until then, use a folder and a file-transfer program the hospital already runs.
+#### Files on an SFTP server
+
+The bridge can write each message as `<control ID>.hl7` straight into a folder on the hospital's SFTP server. This needs a bridge from Phase 5d or later; an older one leaves these results waiting, and the interfaces page says it needs updating.
+
+- **No password in Scopex.** The bridge makes its own SSH key (Ed25519) the first time it starts. The private key stays in its data folder as `ssh_key` (0600) and never leaves the lab PC. Scopex shows the public key in the interface's settings; `scopex-bridge ssh-key` prints it on the lab PC too. Ask the server's administrator to add that line to the SFTP user's `authorized_keys`.
+- **Only that server.** Scopex keeps the server's host key fingerprint (`SHA256:…`, from `ssh-keygen -l -f /etc/ssh/ssh_host_ed25519_key.pub` on the server). The bridge checks it before logging in, and sends nothing to a server whose key differs. Get the fingerprint from the server's administrator, not from a first connection.
+- **Settings:** the server's address and port (22 if left empty), the user name, the folder (`/inbox/lab`, or `inbox` under the user's login folder) and the host key.
+- **Writing.** Each file is written under a hidden temporary name (`.<control ID>.hl7.tmp`), then renamed. A file already there with the same name counts as delivered (it was written before, but the answer never reached Scopex).
+- **Errors.** A server that can't be reached is tried again as for MLLP. A host key that differs, a key the server doesn't accept, a missing folder or no permission to write are listed at once under **Results that didn't arrive**, with the reason for admins. Fix it, then **Send again**.
+
+To try it, the simulator runs an SFTP server that keeps the files in a folder and prints its host key:
+
+```bash
+npm run bridge -- ssh-key
+npm run simulate -- --sftp 2222 --out ./sftp --user lab --key "ssh-ed25519 AAAA… scopex-bridge"
+```
 
 ## Checking it works
 
