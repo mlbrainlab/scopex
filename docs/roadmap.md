@@ -131,7 +131,7 @@ Lab bridge (Node service) ──────────────┘   push: 
 | 4 Bridge + analyzers | 4a: bridge service (also a Compose service), pairing and signed requests, HL7/MLLP analyzers, simulator, instruments, message log and unmatched results. 4b: ASTM over TCP and serial, host query. 4c: ZPL label printing through outbox jobs | Done |
 | 5 EMR interface | 5a: ORM/OML orders in through the bridge. 5b: ORU^R01 out with ACK, retry and dead-letter handling; file export; resend. 5c: HL7 analyzer host query (QBP^Q11). 5d: SFTP export | Done |
 | 6 FHIR R4 | 6a: SMART Backend Services auth, FHIR clients, CapabilityStatement, Patient. 6b: ServiceRequest, DiagnosticReport and Observation read and search | Done |
-| 7 Release readiness | 7a: backup/restore guide and drill, readiness check, metrics. 7b: load test and capacity. 7c: validation toolkit, v1.0 release | In progress |
+| 7 Release readiness | 7a: backup/restore guide and drill, readiness check, metrics. 7b: load test and capacity. 7c: validation toolkit. 7d: signed releases. 7e: records retention. Then the 1.0 release ([changelog](../CHANGELOG.md), [release notes](release-notes-1.0.md)) | In progress |
 
 ## Target data model
 
