@@ -28,6 +28,7 @@ const InstrumentsPage = lazy(() => import('./pages/InstrumentsPage'));
 const MessagesPage = lazy(() => import('./pages/MessagesPage'));
 const UnmatchedPage = lazy(() => import('./pages/UnmatchedPage'));
 const BridgesPage = lazy(() => import('./pages/BridgesPage'));
+const FhirClientsPage = lazy(() => import('./pages/FhirClientsPage'));
 const PrintersPage = lazy(() => import('./pages/PrintersPage'));
 const InterfacesPage = lazy(() => import('./pages/InterfacesPage'));
 
@@ -74,6 +75,7 @@ export default function App() {
                                 <Route path="admin/audit" element={lazyPage(AuditPage)} />
                                 <Route path="admin/bridges" element={lazyPage(BridgesPage)} />
                                 <Route path="admin/printers" element={lazyPage(PrintersPage)} />
+                                <Route path="admin/fhir" element={lazyPage(FhirClientsPage)} />
                             </Route>
                             {/* Addresses from before Phase 2. */}
                             <Route path="admin" element={<Navigate to="/dashboard" replace />} />

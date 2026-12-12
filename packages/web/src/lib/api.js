@@ -157,6 +157,9 @@ export const verifyAuditLog = () => http.post('/audit/verify').then((r) => r.dat
 // ---------- Lab bridge, instruments, messages ----------
 
 export const fetchBridges = () => http.get('/bridges').then((r) => r.data);
+export const fetchFhirClients = () => http.get('/fhir-clients').then((r) => r.data);
+export const createFhirClient = (body) => http.post('/fhir-clients', body).then((r) => r.data);
+export const updateFhirClient = (id, body) => http.put(`/fhir-clients/${id}`, body).then((r) => r.data);
 export const createBridge = (name) => http.post('/bridges', { name }).then((r) => r.data);
 export const newPairingCode = (id) => http.post(`/bridges/${encodeURIComponent(id)}/pairing`).then((r) => r.data);
 export const revokeBridge = (id) => http.post(`/bridges/${encodeURIComponent(id)}/revoke`).then((r) => r.data);
