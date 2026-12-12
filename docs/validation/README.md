@@ -43,6 +43,7 @@ This part is yours, on a test install with test data (demo mode is fine here, ne
 - **Analyzers:** for each analyzer, send results for known samples (including QC, out-of-range and flagged results) and compare what Scopex stores with the analyzer's printout. Test a host query if you use them. See [instrument profiles](../instruments/README.md).
 - **EMR interfaces and FHIR:** send orders from the EMR and compare; release and correct results and check what the EMR shows, field by field. CLIA requires that results reach their destination accurately (42 CFR 493.1291(a)).
 - **People and roles:** each person has their own account with the right role; verifiers and admins have two-factor sign-in; two-person verification and signing releases with a password are set as your procedures require, and your SOP states what signing means (the statement Scopex shows is in [signatures and records](electronic-records.md#signing-a-release)).
+- **Retention:** if your rules set a maximum keeping time, the retention period in Lab settings matches it (and is at least what your minimum requires), and your procedure says who runs the purge, how often, and that a backup is taken first. Try it on the test install: count, delete, and check that what should stay stayed.
 - **Procedures:** your SOPs say how Scopex is used, including what happens when it is down (paper requests and reports) and how critical results are phoned and recorded (see the [mapping](regulatory-mapping.md)).
 
 ### 4. Changes

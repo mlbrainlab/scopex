@@ -6,9 +6,10 @@ import { validate } from '../middleware/errors.js';
 import { auditReq } from '../audit.js';
 import { isValidTimeZone } from '../orders/numbers.js';
 import { signingRequired } from '../results/signature.ts';
+import { MAX_YEARS, MIN_YEARS } from '../retention/purge.ts';
 
 // Switches added after a lab saved its settings read as their default.
-const withDefaults = (s) => ({ ...s, signAtVerification: signingRequired(s) });
+const withDefaults = (s) => ({ ...s, signAtVerification: signingRequired(s), retentionYears: s.retentionYears ?? null });
 
 const updateSchema = z
     .object({
@@ -20,6 +21,7 @@ const updateSchema = z
         twoPersonVerification: z.boolean(),
         signAtVerification: z.boolean(),
         exportHistorical: z.boolean(),
+        retentionYears: z.number().int().min(MIN_YEARS).max(MAX_YEARS).nullable(),
         containerTypes: z
             .array(z.string().trim().min(1).max(60))
             .min(1)
@@ -60,6 +62,9 @@ export function settingsRouter() {
         }
         if ('signAtVerification' in changes && changes.signAtVerification !== signingRequired(before)) {
             details.signAtVerification = changes.signAtVerification;
+        }
+        if ('retentionYears' in changes && changes.retentionYears !== (before.retentionYears ?? null)) {
+            details.retentionYears = { from: before.retentionYears ?? null, to: changes.retentionYears };
         }
         if ('exportHistorical' in changes && changes.exportHistorical !== before.exportHistorical) {
             details.exportHistorical = changes.exportHistorical;

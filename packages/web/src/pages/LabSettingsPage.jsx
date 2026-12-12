@@ -42,6 +42,7 @@ export default function LabSettingsPage() {
                 twoPersonVerification: form.twoPersonVerification,
                 signAtVerification: form.signAtVerification !== false,
                 exportHistorical: Boolean(form.exportHistorical),
+                retentionYears: form.retentionYears === '' || form.retentionYears == null ? null : Number(form.retentionYears),
                 containerTypes: [...new Set(form.containerTypes.split('\n').map((s) => s.trim()).filter(Boolean))],
                 label: {
                     widthMm: Number(form.label.widthMm),
@@ -115,6 +116,25 @@ export default function LabSettingsPage() {
                             <span className="muted small block">{t('settings.signAtVerificationHelp')}</span>
                         </span>
                     </label>
+
+                    <h3 className="section-title">{t('settings.retention')}</h3>
+                    <div className="field-grid">
+                        <div className="field">
+                            <label htmlFor="s-retention">{t('settings.retentionYears')}</label>
+                            <input
+                                id="s-retention"
+                                className="input"
+                                type="number"
+                                min={2}
+                                max={100}
+                                step={1}
+                                placeholder={t('settings.retentionForever')}
+                                value={form.retentionYears ?? ''}
+                                onChange={set('retentionYears')}
+                            />
+                        </div>
+                    </div>
+                    <p className="muted small">{t('settings.retentionHelp')}</p>
 
                     <h3 className="section-title">{t('settings.imported')}</h3>
                     <label className="check-line">

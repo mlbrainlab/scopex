@@ -17,6 +17,11 @@ describe('local storage', () => {
             expect(await text(await store.get(key))).toBe('hello');
             expect(await store.get('2026/01/missing')).toBeNull();
             await expect(store.get('../../etc/passwd')).rejects.toThrow(/Invalid storage key/);
+            // Deleting twice is fine; outside the directory is refused.
+            await store.delete(key);
+            expect(await store.get(key)).toBeNull();
+            await store.delete(key);
+            await expect(store.delete('../../etc/passwd')).rejects.toThrow(/Invalid storage key/);
         } finally {
             await rm(dir, { recursive: true, force: true });
         }
@@ -28,6 +33,7 @@ describe('vercel blob storage', () => {
         const sdk = {
             put: vi.fn(async (pathname) => ({ pathname })),
             get: vi.fn(async () => ({ statusCode: 200, stream: new Blob(['hello']).stream() })),
+            del: vi.fn(async () => {}),
         };
         const store = createVercelBlobStorage(sdk);
         const key = await store.put(Buffer.from('hello'), { contentType: 'text/plain' });
@@ -36,6 +42,8 @@ describe('vercel blob storage', () => {
         expect(sdk.put).toHaveBeenCalledWith(key, expect.any(Buffer), expect.objectContaining({ access: 'private', contentType: 'text/plain' }));
         expect(await text(await store.get(key))).toBe('hello');
         expect(sdk.get).toHaveBeenCalledWith(key, expect.objectContaining({ access: 'private' }));
+        await store.delete(key);
+        expect(sdk.del).toHaveBeenCalledWith(key);
     });
 
     test('returns null for a missing blob', async () => {

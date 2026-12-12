@@ -160,6 +160,10 @@ export const verifyAuditLog = () => http.post('/audit/verify').then((r) => r.dat
 
 export const fetchBridges = () => http.get('/bridges').then((r) => r.data);
 export const fetchFhirClients = () => http.get('/fhir-clients').then((r) => r.data);
+export const fetchRetention = () => http.get('/retention').then((r) => r.data);
+export const previewRetention = (cursor) => http.post('/retention/preview', cursor ? { cursor } : {}).then((r) => r.data);
+export const startPurge = (password) => http.post('/retention/runs', { password }).then((r) => r.data);
+export const stepPurge = (run) => http.post(`/retention/runs/${encodeURIComponent(run)}/step`).then((r) => r.data);
 export const createFhirClient = (body) => http.post('/fhir-clients', body).then((r) => r.data);
 export const updateFhirClient = (id, body) => http.put(`/fhir-clients/${id}`, body).then((r) => r.data);
 export const createBridge = (name) => http.post('/bridges', { name }).then((r) => r.data);

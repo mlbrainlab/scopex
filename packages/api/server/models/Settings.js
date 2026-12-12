@@ -43,6 +43,10 @@ const SettingsSchema = new mongoose.Schema(
         // HL7, FHIR and file interfaces (Phases 5-6). Off: they are shown in
         // Scopex only. Every change is audited.
         exportHistorical: { type: Boolean, default: false },
+        // Years records are kept after their work ended; null keeps them for
+        // ever. Nothing is deleted until an admin runs the purge
+        // (retention/purge.ts). Every change is audited.
+        retentionYears: { type: Number, default: null },
         containerTypes: { type: [String], default: () => [...DEFAULT_CONTAINER_TYPES] },
         label: {
             widthMm: { type: Number, default: 50 },

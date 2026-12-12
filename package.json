@@ -26,6 +26,7 @@
     "create-admin": "node --conditions=source packages/api/scripts/create-admin.js",
     "audit:verify": "node --conditions=source packages/api/scripts/verify-audit.js",
     "reset-2fa": "node --conditions=source packages/api/scripts/reset-2fa.js",
+    "purge": "node --conditions=source packages/api/scripts/purge.js",
     "bridge": "node --conditions=source packages/bridge/src/cli.ts",
     "build:bridge": "npm run build -w @scopex/shared && npm run build -w @scopex/bridge",
     "bridge:start": "node packages/bridge/dist/cli.js",
