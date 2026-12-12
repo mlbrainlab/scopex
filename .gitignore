@@ -36,3 +36,5 @@ bridge-data/
 
 # The simulator's label printer output (synthetic labels)
 printed/
+# npm run validate writes here
+validation-reports/
