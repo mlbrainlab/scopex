@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import type { Bundle, OperationOutcome, Resource } from '@medplum/fhirtypes';
+import mongoose, { type Types } from 'mongoose';
 import { config } from '../config.js';
 
 // What every FHIR resource route shares: the base URL, errors as
@@ -59,7 +60,7 @@ export function readSearch(req: Request, supported: readonly string[]): Search {
     const count = countText === undefined ? DEFAULT_COUNT : Number(countText);
     if (!Number.isInteger(count) || count < 1) throw new FhirError(400, 'invalid', '_count must be a whole number from 1');
     const cursor = params.get('_cursor') ?? null;
-    if (cursor !== null && !/^[0-9a-f]{24}$/.test(cursor)) throw new FhirError(400, 'invalid', 'Not a page this server made');
+    if (cursor !== null && !/^[0-9a-f]{24}\.\d{1,4}$/.test(cursor)) throw new FhirError(400, 'invalid', 'Not a page this server made');
     params.delete('_count');
     params.delete('_cursor');
     params.delete('_format');
@@ -112,4 +113,39 @@ export function instantFilter(value: string): Record<string, Date> {
     if (prefix === 'le') return { $lt: end };
     if (prefix === 'gt') return { $gte: end };
     return { $gte: start };
+}
+
+// One page of resources made from documents read in id order. Each
+// document gives none (not to be shown), one or several resources (an
+// order's tests, a report's results). The cursor is "<document id>.<index>":
+// the next page starts at that resource of that document.
+const MAX_BATCHES = 10;
+export async function page<D extends { _id: Types.ObjectId }>(
+    search: Search,
+    find: (idFilter: Record<string, unknown>, limit: number) => Promise<D[]>,
+    expand: (docs: D[]) => Promise<Map<string, Resource[]>>,
+): Promise<{ resources: Resource[]; next: string | null }> {
+    const out: Resource[] = [];
+    const [startId, startIndex] = search.cursor ? search.cursor.split('.') : [null, '0'];
+    let idFilter: Record<string, unknown> = startId ? { _id: { $gte: new mongoose.Types.ObjectId(startId) } } : {};
+    let batches = 0;
+    for (;;) {
+        const limit = search.count + 1;
+        const docs = await find(idFilter, limit);
+        const made = await expand(docs);
+        for (const doc of docs) {
+            const list = made.get(String(doc._id)) ?? [];
+            const from = String(doc._id) === startId ? Number(startIndex) : 0;
+            for (let i = from; i < list.length; i++) {
+                if (out.length === search.count) return { resources: out, next: `${String(doc._id)}.${i}` };
+                out.push(list[i]!);
+            }
+        }
+        if (docs.length < limit) return { resources: out, next: null };
+        const last = docs.at(-1)!;
+        // A search that skips most documents (a rare code, a date) stops
+        // after so many and returns a short page: the next one goes on.
+        if (++batches === MAX_BATCHES) return { resources: out, next: `${String(last._id)}.${(made.get(String(last._id)) ?? []).length}` };
+        idFilter = { _id: { $gt: last._id } };
+    }
 }

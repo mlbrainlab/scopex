@@ -95,6 +95,8 @@ Lab bridge (Node service) ──────────────┘   push: 
   - **Strict search.** An unsupported parameter, modifier or repeated parameter is a 400 OperationOutcome, never ignored. Paging by a cursor on the id; no totals.
   - **What is exposed:** released results only (the last verified version); historical records only with `exportHistorical`; patients known only from historical records hidden likewise; legacy reports never. Patients carry the MRN, name, birth date and sex only.
   - **Audit:** one row per token and per read or search, with counts only.
+  - **Resource shapes (6b):** a ServiceRequest is one test of an order (`<order>-<test>`); a DiagnosticReport is that test's released results; an Observation is one result, id `<report>-<hash of the result's key>`, stable through corrections (`corrected`, `meta.versionId`). Units are the catalogue's text and not claimed as UCUM; flags are already v3 interpretation codes.
+  - **Bounded searches.** A search reads at most ten batches of records per request and then returns a short page with a `next` link, so a filter that can only be checked on the built resource (a date, a status) never walks the whole database in one request.
 - **EMR interface (Phase 5).**
   - **Orders in (5a).** An **EMR interface** (`Endpoint`) belongs to a bridge, which listens for the EMR's ORM^O01 and OML^O21 over MLLP. As with analyzers, the EMR gets AA only after the bridge's queue write, so Scopex can never refuse a message afterwards: every message is recorded, and one that couldn't be used waits for someone (counted in the menu badge beside unmatched results), to be processed again after the cause is fixed, or set aside with a note.
     - One Scopex order per message; each test is keyed by `(interface, placer order number)` (`Order.placerKeys`, unique, built at startup), so a test sent again is never ordered twice and a later message with new tests makes a new order. A placer number already on another patient or test is never trusted, and a cancel must name the order's patient. Messages are deduplicated by the same content key as other HL7.
@@ -121,7 +123,7 @@ Lab bridge (Node service) ──────────────┘   push: 
 | 3 Imports + monorepo | 3a: workspaces and TypeScript with a `shared` package. 3b: CSV/XLSX mapping wizard for results and bulk orders, PDF attachments. 3c: HL7 file import, historical records | Done |
 | 4 Bridge + analyzers | 4a: bridge service (also a Compose service), pairing and signed requests, HL7/MLLP analyzers, simulator, instruments, message log and unmatched results. 4b: ASTM over TCP and serial, host query. 4c: ZPL label printing through outbox jobs | Done |
 | 5 EMR interface | 5a: ORM/OML orders in through the bridge. 5b: ORU^R01 out with ACK, retry and dead-letter handling; file export; resend. 5c: HL7 analyzer host query (QBP^Q11). 5d: SFTP export | Done |
-| 6 FHIR R4 | 6a: SMART Backend Services auth, FHIR clients, CapabilityStatement, Patient. 6b: ServiceRequest, DiagnosticReport and Observation read and search | In progress |
+| 6 FHIR R4 | 6a: SMART Backend Services auth, FHIR clients, CapabilityStatement, Patient. 6b: ServiceRequest, DiagnosticReport and Observation read and search | Done |
 | 7 Release readiness | Backup/restore docs, monitoring hooks, load test, validation toolkit, v1.0 release | |
 
 ## Target data model

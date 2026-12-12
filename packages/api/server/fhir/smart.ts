@@ -8,7 +8,7 @@ import FhirClient, { FhirJti, FhirToken } from '../models/FhirClient.ts';
 // Only RS384 and ES384, as SMART asks; only keys registered in Scopex (no
 // jwks_uri: Scopex never fetches a URL a client names).
 
-export const FHIR_RESOURCES = ['Patient'] as const;
+export const FHIR_RESOURCES = ['Patient', 'ServiceRequest', 'DiagnosticReport', 'Observation'] as const;
 export const TOKEN_SECONDS = 300;
 // How far ahead an assertion may expire, and how much clock skew is allowed.
 const MAX_ASSERTION_SECONDS = 300;
