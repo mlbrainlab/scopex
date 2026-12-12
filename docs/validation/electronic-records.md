@@ -23,7 +23,7 @@ With **Sign releases with a password** on (Lab settings; on by default, also for
 
 - it states what signing means: *"By signing, I confirm that I reviewed these results and approve their release"*, and names the person signing;
 - the verifier enters their own password, for every release. The server checks it against the signed-in account; it is never stored, logged or written to the audit log;
-- a wrong password is refused and recorded (`report.sign_failed`, with the attempts left). Five wrong passwords within 15 minutes end all that person's sessions (`auth.signed_out_after_failed_signatures`), and signing stays refused until the 15 minutes pass;
+- a wrong password is refused and recorded (`signature.failed`, with the attempts left). Five wrong passwords within 15 minutes end all that person's sessions (`auth.signed_out_after_failed_signatures`), and signing stays refused until the 15 minutes pass;
 - checks that would refuse the release anyway (role, two-person verification, results changed meanwhile) come first and cost no attempt.
 
 Turning signing off asks for confirmation and is recorded in the audit log, as is turning it back on. Releases made while it is off record `signed: false`.

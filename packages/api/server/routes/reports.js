@@ -166,7 +166,7 @@ export function reportsRouter() {
             // Stale or refused before the password is checked, so it isn't counted.
             if (req.valid.body.rev != null && req.valid.body.rev !== ctx.report.rev) throw changed();
             const signed = signingRequired(settings);
-            if (signed) await checkSignature(req, req.valid.body.password, entityId(ctx));
+            if (signed) await checkSignature(req, req.valid.body.password, { entity: 'report', entityId: entityId(ctx) });
             const now = new Date();
             // The release and the results for EMR interfaces are written
             // together: a release is never left unsent.

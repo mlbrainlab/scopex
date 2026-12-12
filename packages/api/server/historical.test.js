@@ -176,7 +176,8 @@ describe('historical records', () => {
     });
 
     test('values never reach the audit log; the chain holds', async () => {
-        const audit = JSON.stringify(await AuditLog.find({ entity: 'import' }).lean());
+        // What the rows say, without times and hashes (which may contain any digits).
+        const audit = JSON.stringify((await AuditLog.find({ entity: 'import' }).lean()).map(({ at, hash, prevHash, ...said }) => said));
         expect(audit).not.toMatch(/Formerly|11\.2|Dr Former/);
         const { verifyAuditLog } = await import('./auditVerify.js');
         expect(await verifyAuditLog()).toMatchObject({ ok: true, problemCount: 0 });

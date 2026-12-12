@@ -65,9 +65,9 @@ describe('electronic signature', () => {
         const printed = await agents.technician.get(`/api/v1/orders/${order.order.accession}/report`);
         expect(printed.body.tests[0].version.signature).toMatchObject({ method: 'password' });
 
-        const rows = await AuditLog.find({ entityId: `${order.order.accession}/CBC`, action: { $in: ['report.verify', 'report.sign_failed'] } }).lean();
+        const rows = await AuditLog.find({ entityId: `${order.order.accession}/CBC`, action: { $in: ['report.verify', 'signature.failed'] } }).lean();
         expect(rows.find((r) => r.action === 'report.verify').details.signed).toBe(true);
-        expect(rows.find((r) => r.action === 'report.sign_failed').details).toEqual({ attemptsLeft: 4 });
+        expect(rows.find((r) => r.action === 'signature.failed').details).toEqual({ attemptsLeft: 4 });
         const said = JSON.stringify(rows.map((r) => [r.details, r.actor]));
         expect(said).not.toContain(PASSWORD);
         expect(said).not.toContain('not-the-password');
@@ -80,7 +80,7 @@ describe('electronic signature', () => {
         const order = await waiting();
         expect((await agents.technician.post(url(order, 'CBC', 'verify')).send({ password: 'x' })).status).toBe(403);
         expect((await agents.verifier.post(url(order, 'CBC', 'verify')).send({ rev: 999, password: 'x' })).status).toBe(409);
-        expect(await AuditLog.countDocuments({ action: 'report.sign_failed', entityId: `${order.order.accession}/CBC` })).toBe(0);
+        expect(await AuditLog.countDocuments({ action: 'signature.failed', entityId: `${order.order.accession}/CBC` })).toBe(0);
     });
 
     test('too many wrong passwords end the person’s sessions', async () => {
@@ -101,10 +101,26 @@ describe('electronic signature', () => {
         // Signed in again, still locked until the window passes: even the right password is refused.
         const back = await signIn(ctx.app, 'signer@lab.test', { secret });
         expect((await back.post(url(order, 'CBC', 'verify')).send({ password: PASSWORD })).body.code).toBe('signed_out');
-        const SignatureFailure = (await import('./models/SignatureFailure.ts')).default;
-        await SignatureFailure.updateMany({}, { $set: { at: new Date(Date.now() - 16 * 60 * 1000) } });
+        const SignatureAttempt = (await import('./models/SignatureAttempt.ts')).default;
+        await SignatureAttempt.updateMany({}, { $set: { at: new Date(Date.now() - 16 * 60 * 1000) } });
         const fresh = await signIn(ctx.app, 'signer@lab.test', { secret });
         expect((await fresh.post(url(order, 'CBC', 'verify')).send({ password: PASSWORD })).status).toBe(200);
+    });
+
+    test('guesses sent at once are counted too: no more than five reach the password check', async () => {
+        await ctx.auth.api.createUser({ body: { email: 'racer@lab.test', name: 'Test racer', password: PASSWORD, role: 'verifier' } });
+        const racer = await signIn(ctx.app, 'racer@lab.test');
+        await enrolTwoFactor(racer);
+        const order = await waiting();
+        const before = await AuditLog.countDocuments({ action: 'signature.failed' });
+        const answers = await Promise.all(Array.from({ length: 20 }, (_, n) => racer.post(url(order, 'CBC', 'verify')).send({ password: `parallel-${n}` })));
+        // Wrong, or signed out (by the limit, or because the sessions already ended).
+        expect(answers.every((a) => a.body.code === 'wrong_password' || a.status === 401)).toBe(true);
+        expect(answers.filter((a) => a.body.code === 'wrong_password').length).toBeLessThanOrEqual(4);
+        expect((await racer.get('/api/v1/reports')).status).toBe(401);
+        // Each password actually checked leaves one audit row: at most five.
+        expect((await AuditLog.countDocuments({ action: 'signature.failed' })) - before).toBeLessThanOrEqual(5);
+        expect((await Report.findOne({ order: order.order._id }).lean()).status).toBe('awaiting_review');
     });
 
     test('a lab can turn signing off; the change is audited and releases say they were not signed', async () => {
