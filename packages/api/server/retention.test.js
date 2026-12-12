@@ -259,6 +259,8 @@ describe('a purge', () => {
             patient: (await M.Order.findById(old._id).lean()).patient,
         });
         await M.ImportBatch.collection.updateOne({ _id: oldBatch._id }, { $set: { createdAt: yearsAgo(5) } });
+        // A failed row naming an order that no longer exists.
+        await M.ImportRow.create({ batch: oldBatch._id, rows: [2], status: 'failed', accession: '000000-9999' });
 
         // Legacy reports, each linking an uploaded file (both uploaded long ago).
         const store = createLocalStorage({ dir });
@@ -272,7 +274,7 @@ describe('a purge', () => {
     test('a preview counts what would go and what is kept, and deletes nothing', async () => {
         const before = await M.Order.countDocuments();
         const { counts, kept } = await preview();
-        expect(counts).toMatchObject({ orders: 3, reports: 2, attachments: 3, importBatches: 1, importRows: 1, legacyReports: 1, patients: 3, messages: 2, unmatched: 1 });
+        expect(counts).toMatchObject({ orders: 3, reports: 2, attachments: 3, importBatches: 1, importRows: 2, legacyReports: 1, patients: 3, messages: 2, unmatched: 1 });
         previewed = counts;
         expect(kept).toMatchObject({
             openOrders: 1,

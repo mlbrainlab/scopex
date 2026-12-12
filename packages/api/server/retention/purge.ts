@@ -230,7 +230,10 @@ export async function purgeStep(opts: { cutoff: Date; cursor: Cursor; storage: S
         case 'orders': {
             const orders = (await Order.find(afterId(cursor), ORDER_FIELDS).sort({ _id: 1 }).limit(BATCH).lean()) as OrderLean[];
             const eligible = await judge(orders, cutoff, kept);
-            const going = new Set(eligible.map((o) => o.accession));
+            // When counting, orders that would go count as gone. When deleting,
+            // only orders already deleted are gone: a message shared with a later
+            // order goes with that one, or stays if it is skipped.
+            const going = new Set(dryRun ? eligible.map((o) => o.accession) : []);
             for (const o of eligible) {
                 // Judged again just before its deletes: work may have started
                 // on it while earlier orders of this step were being deleted.
@@ -294,8 +297,9 @@ export async function purgeStep(opts: { cutoff: Date; cursor: Cursor; storage: S
                     continue;
                 if (!dryRun && (await Message.exists({ batch: b._id }))) continue;
                 counts.importBatches++;
-                // Rows naming an order went (or were counted) with it; these are the rest.
-                counts.importRows += await ImportRow.countDocuments({ batch: b._id, accession: { $in: [null, ''] } });
+                // Rows naming an order still in the database go (or were counted) with it; these are the rest.
+                const existing = await Order.distinct('accession', { accession: { $in: accessions } });
+                counts.importRows += await ImportRow.countDocuments({ batch: b._id, accession: { $nin: existing } });
                 await deleteAttachments(
                     {
                         $or: [{ importBatch: b._id }, ...(b.attachment ? [{ _id: b.attachment }] : [])],
