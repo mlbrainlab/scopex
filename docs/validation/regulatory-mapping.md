@@ -34,7 +34,7 @@ Mapped by topic, not clause number. Check the edition your accreditor uses (ISO 
 | Interfaces and data transfer checked | Acknowledgements, exactly-once delivery, delivery tracking | INT-1, INT-2, INT-5 | End-to-end interface checks |
 | Backup, recovery and downtime | Backup and restore guide with a drill, health checks and metrics | OPS-1 | Backup schedule, restore drills, downtime procedures |
 | Sample identification and traceability | Barcodes per container, receipt and rejection records, analyzer source per result | ORD-1…3, INT-1 | Collection procedures |
-| Release and reporting of results; authorised release | Verification by verifiers or admins; two-person verification; report content | RES-4, RES-6 | Who is authorised to release |
+| Release and reporting of results; authorised release | Verification by verifiers or admins; two-person verification; each release signed with the verifier's password; report content | RES-4, RES-6, RES-7 | Who is authorised to release |
 | Critical results | Critical limits and flags | RES-2 | Communication procedure and records |
 | Amended reports | Versions, reasons, original kept, marked on the report | RES-5 | Notification |
 | Control of records; confidentiality | Nothing deleted; audit log; no patient data in logs | AUD-1…3 | Retention periods; backup access |

@@ -52,7 +52,9 @@ const reportPath = (accession, code, action = '') =>
 export const fetchReport = (accession, code) => http.get(reportPath(accession, code)).then((r) => r.data);
 export const saveReport = (accession, code, body) => http.put(reportPath(accession, code), body).then((r) => r.data);
 export const submitReport = (accession, code, body) => http.post(reportPath(accession, code, 'submit'), body).then((r) => r.data);
-export const verifyReport = (accession, code, rev) => http.post(reportPath(accession, code, 'verify'), { rev }).then((r) => r.data);
+// password: the verifier's electronic signature, when the lab asks for one.
+export const verifyReport = (accession, code, rev, password) =>
+    http.post(reportPath(accession, code, 'verify'), password === undefined ? { rev } : { rev, password }).then((r) => r.data);
 export const sendBackReport = (accession, code, comment, rev) => http.post(reportPath(accession, code, 'send-back'), { comment, rev }).then((r) => r.data);
 export const correctReport = (accession, code, reason, rev) => http.post(reportPath(accession, code, 'correct'), { reason, rev }).then((r) => r.data);
 export const fetchReviewQueue = () => http.get('/reports', { params: { status: 'awaiting_review' } }).then((r) => r.data);

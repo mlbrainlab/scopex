@@ -159,7 +159,28 @@ test('a second person verifies and releases, with the previous result alongside'
     expect(await screen.findByText('12.9')).toBeInTheDocument();
     expect(screen.getByText(/Previous results from order 261101-0004/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Verify and release' }));
-    await waitFor(() => expect(api.verifyReport).toHaveBeenCalledWith('261208-0001', 'CBC', 3));
+    await waitFor(() => expect(api.verifyReport).toHaveBeenCalledWith('261208-0001', 'CBC', 3, undefined));
+});
+
+test('when the lab asks for signatures, releasing needs the verifier’s password; a wrong one keeps the drawer open', async () => {
+    auth.session = user('verifier');
+    api.fetchReport.mockResolvedValue(reportDetail({ report: submitted, signAtVerification: true }));
+    api.verifyReport.mockRejectedValueOnce({ response: { status: 403, data: { code: 'wrong_password', attemptsLeft: 4 } } });
+    renderAt('/review/261208-0001/CBC');
+    fireEvent.click(await screen.findByRole('button', { name: 'Verify and release' }));
+    expect(api.verifyReport).not.toHaveBeenCalled();
+    expect(await screen.findByText(/I reviewed these results and approve their release/)).toBeInTheDocument();
+    const sign = screen.getByRole('button', { name: 'Sign and release' });
+    expect(sign).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText(/Your password/), { target: { value: 'wrong-one' } });
+    fireEvent.click(sign);
+    expect(await screen.findByText(/4 tries left/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Your password/)).toHaveValue('');
+
+    fireEvent.change(screen.getByLabelText(/Your password/), { target: { value: 'right-one' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign and release' }));
+    await waitFor(() => expect(api.verifyReport).toHaveBeenLastCalledWith('261208-0001', 'CBC', 3, 'right-one'));
 });
 
 test('the patient report prints released results and marks a correction', async () => {
@@ -181,6 +202,7 @@ test('the patient report prints released results and marks a correction', async 
                     enteredBy: { name: 'Test technician' },
                     verifiedBy: { name: 'Test verifier' },
                     verifiedAt: '2026-12-08T15:00:00Z',
+                    signature: { method: 'password', meaning: 'reviewed_and_approved_for_release', at: '2026-12-08T15:00:00Z' },
                     correctionReason: 'Wrong tube loaded',
                 },
             },
@@ -194,7 +216,7 @@ test('the patient report prints released results and marks a correction', async 
     expect(screen.getByText(/Reason: Wrong tube loaded/)).toBeInTheDocument();
     expect(screen.getByText('9.8')).toBeInTheDocument();
     expect(screen.getByText('L')).toBeInTheDocument();
-    expect(screen.getByText(/Verified by Test verifier/)).toBeInTheDocument();
+    expect(screen.getByText(/Verified and signed by Test verifier/)).toBeInTheDocument();
     expect(screen.getByText('Results to follow')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Print report' }));
     expect(print).toHaveBeenCalled();

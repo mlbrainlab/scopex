@@ -30,6 +30,7 @@ export default function LabSettingsPage() {
     const submit = async (e) => {
         e.preventDefault();
         if (original.twoPersonVerification && !form.twoPersonVerification && !window.confirm(t('settings.onePersonConfirm'))) return;
+        if (original.signAtVerification !== false && form.signAtVerification === false && !window.confirm(t('settings.noSignatureConfirm'))) return;
         setBusy(true);
         try {
             const saved = await saveSettings({
@@ -39,6 +40,7 @@ export default function LabSettingsPage() {
                 reportFooter: form.reportFooter,
                 timezone: form.timezone,
                 twoPersonVerification: form.twoPersonVerification,
+                signAtVerification: form.signAtVerification !== false,
                 exportHistorical: Boolean(form.exportHistorical),
                 containerTypes: [...new Set(form.containerTypes.split('\n').map((s) => s.trim()).filter(Boolean))],
                 label: {
@@ -104,6 +106,13 @@ export default function LabSettingsPage() {
                         <span>
                             <strong>{t('settings.twoPerson')}</strong>
                             <span className="muted small block">{t('settings.twoPersonHelp')}</span>
+                        </span>
+                    </label>
+                    <label className="check-line">
+                        <input type="checkbox" checked={form.signAtVerification !== false} onChange={set('signAtVerification')} />
+                        <span>
+                            <strong>{t('settings.signAtVerification')}</strong>
+                            <span className="muted small block">{t('settings.signAtVerificationHelp')}</span>
                         </span>
                     </label>
 

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { startTestApp } from './test-helpers.js';
+import { startTestApp, PASSWORD } from './test-helpers.js';
 
 // Result and bulk order imports. All data is synthetic.
 let ctx, agents, AuditLog, Order, Report, Patient;
@@ -180,9 +180,9 @@ describe('results import', () => {
         const { items } = await runImport(agents.verifier, 'results', [resultRow(order, values)], { options: { submit: true } });
         expect(items[0].status).toBe('imported');
         expect((await current(order)).status).toBe('awaiting_review');
-        const verify = await agents.verifier.post(`/api/v1/reports/${order.order.accession}/CBC/verify`).send({});
+        const verify = await agents.verifier.post(`/api/v1/reports/${order.order.accession}/CBC/verify`).send({ password: PASSWORD });
         expect(verify.body.code).toBe('same_person');
-        expect((await agents.admin.post(`/api/v1/reports/${order.order.accession}/CBC/verify`).send({})).status).toBe(200);
+        expect((await agents.admin.post(`/api/v1/reports/${order.order.accession}/CBC/verify`).send({ password: PASSWORD })).status).toBe(200);
 
         const partial = await receivedOrder();
         const half = await runImport(agents.technician, 'results', [resultRow(partial, [['MCV', '90']])], { options: { submit: true } });

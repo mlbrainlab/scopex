@@ -227,7 +227,8 @@ describe('Patient', () => {
         await fhir(token, '/Patient?identifier=FHIR-1');
         const rows = await AuditLog.find({ action: { $in: ['fhir.read', 'fhir.search', 'fhir.token_issued'] } }).lean();
         expect(rows.length).toBeGreaterThan(3);
-        expect(JSON.stringify(rows)).not.toMatch(/Fhirston|FHIR-1|1975/);
+        // Without times and hashes, which may contain any digits.
+        expect(JSON.stringify(rows.map(({ at, hash, prevHash, ...said }) => said))).not.toMatch(/Fhirston|FHIR-1|1975/);
         expect(rows.find((r) => r.action === 'fhir.search').details).toMatchObject({ resource: 'Patient', count: 1 });
 
         const update = (fields) => agents.admin.put(`/api/v1/fhir-clients/${client._id}`).send({ name: client.name, jwks: client.jwks, resources: ['Patient'], active: true, ...fields });
