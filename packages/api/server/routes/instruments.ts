@@ -56,7 +56,6 @@ async function check(body: InstrumentInput, selfId?: unknown) {
             throw new Problem(400, 'unknown_analyte', `${entry.code}: ${entry.panel} has no result ${entry.analyte}`, { row: i });
         }
     }
-    if (body.hostQuery && body.driver !== 'astm') throw new Problem(400, 'host_query_astm', 'Host query is for ASTM analyzers');
     if (body.transport.kind === 'serial') {
         const clash = await Instrument.findOne({ bridge: body.bridge, 'transport.kind': 'serial', 'transport.path': body.transport.path, _id: { $ne: selfId } }).lean();
         if (clash) throw new Problem(409, 'port_in_use', `${clash.name} already uses ${body.transport.path} on this bridge`);

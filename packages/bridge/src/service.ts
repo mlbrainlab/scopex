@@ -4,7 +4,6 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { BRIDGE_FEATURES, bridgeConfig, delivery as deliverySchema, MAX_PUSH, MAX_PUSH_BYTES, printJob, type BridgeConfig, type Delivery, type CachedOrder, type InstrumentConfig, type PollResponse, type PrintJob, type PushedMessage } from '@scopex/shared/bridge/contract';
 import { printError, sendRaw } from './transports/printer.ts';
 import { sendMllp, writeExport, type SendOutcome } from './transports/emr.ts';
-import { queryAnswer } from './astm/hostQuery.ts';
 import type { SerialPortClass } from './transports/serial.ts';
 import { ApiClient, ApiError } from './client.ts';
 import { Instruments } from './instruments.ts';
@@ -159,7 +158,7 @@ export class BridgeService {
     // An analyzer asks which tests to run: Scopex is asked first; without an
     // answer within 5 seconds, the cached orders answer. Nothing about the
     // patients is logged.
-    async answerQuery(instrument: InstrumentConfig, ids: string[]): Promise<string> {
+    async answerQuery(instrument: InstrumentConfig, ids: string[]) {
         let found: (CachedOrder | null)[];
         let source = 'scopex';
         try {
@@ -171,10 +170,7 @@ export class BridgeService {
         }
         this.log.info({ instrument: instrument.id, asked: ids.length, found: found.filter(Boolean).length, source }, 'host query answered');
         const codesFor = (panel: string) => instrument.orderCodes[panel] ?? [panel];
-        return queryAnswer(
-            ids.map((id, i) => ({ id, order: found[i] ?? null })),
-            codesFor,
-        );
+        return { answers: ids.map((id, i) => ({ id, order: found[i] ?? null })), codesFor };
     }
 
     // ---------- Print jobs ----------

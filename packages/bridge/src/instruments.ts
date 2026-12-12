@@ -5,6 +5,7 @@ import { serialLink, type SerialPortClass } from './transports/serial.ts';
 import type { ByteStream } from './astm/link.ts';
 import { hl7Session } from './drivers/hl7.ts';
 import { astmSession } from './drivers/astm.ts';
+import { queryAnswer, type CodesFor, type QueryAnswer } from './astm/hostQuery.ts';
 import type { Queue } from './queue.ts';
 import type { Log } from './log.ts';
 
@@ -21,7 +22,8 @@ interface Running {
     config: InstrumentConfig;
 }
 
-export type HostQuery = (instrument: InstrumentConfig, ids: string[]) => Promise<string | null>;
+// The open orders for specimen IDs, and the instrument's codes for each test.
+export type HostQuery = (instrument: InstrumentConfig, ids: string[]) => Promise<{ answers: QueryAnswer[]; codesFor: CodesFor }>;
 
 export interface InstrumentsOptions {
     hostQuery?: HostQuery;
@@ -88,12 +90,16 @@ export class Instruments {
         const base = { instrumentId: config.id, queue: this.queue, log: this.log, onQueued: this.onQueued };
         const hostQuery = this.options.hostQuery;
         const onStream = (stream: ByteStream & { on(event: 'close', l: () => void): unknown }) => {
+            const current = () => this.running.get(config.id)?.config ?? config;
+            const lookup = config.hostQuery && hostQuery ? (ids: string[]) => hostQuery(current(), ids) : undefined;
             if (config.driver === 'hl7') {
-                hl7Session(stream, base);
+                hl7Session(stream, { ...base, ...(lookup ? { hostQuery: lookup } : {}) });
                 return;
             }
-            const current = () => this.running.get(config.id)?.config ?? config;
-            const link = astmSession(stream, { ...base, ...(config.hostQuery && hostQuery ? { hostQuery: (ids: string[]) => hostQuery(current(), ids) } : {}) });
+            const link = astmSession(stream, {
+                ...base,
+                ...(lookup ? { hostQuery: (ids: string[]) => lookup(ids).then(({ answers, codesFor }) => queryAnswer(answers, codesFor)) } : {}),
+            });
             stream.on('close', () => link.close());
         };
         const t = config.transport;

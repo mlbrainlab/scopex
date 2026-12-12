@@ -9,7 +9,7 @@ import { ApiClient } from '@scopex/bridge/client';
 import { saveIdentity, loadIdentity } from '@scopex/bridge/config';
 import { createLog } from '@scopex/bridge/log';
 import { BridgeService } from '@scopex/bridge/service';
-import { astmOrdersIn, astmQuery, astmResults, astmTo, bloodCount, fakeEmr, fakePrinter, labelCount, ormMessage, oruMessage, sendTo, sendWhenConnected } from '@scopex/bridge/simulator';
+import { astmOrdersIn, astmQuery, astmResults, astmTo, bloodCount, fakeEmr, fakePrinter, hl7Query, workOrderOf, labelCount, ormMessage, oruMessage, sendTo, sendWhenConnected } from '@scopex/bridge/simulator';
 import { startTestApp } from './test-helpers.js';
 
 // The whole path over real sockets: a simulated analyzer → the lab bridge →
@@ -175,6 +175,32 @@ describe('ASTM analyzer → bridge → Scopex', () => {
     }, 45_000);
 });
 
+describe('HL7 analyzer host query (QBP^Q11)', () => {
+    test('answered with RSP^K11 and the work as OML^O33; an unknown tube gets NF; nothing is queued', async () => {
+        const hl7Port = await freePort();
+        const res = await agents.admin.post('/api/v1/instruments').send({
+            name: 'HL7 asks',
+            bridge: loadIdentity(dir).bridgeId,
+            driver: 'hl7',
+            hostQuery: true,
+            transport: { kind: 'tcp-server', host: '127.0.0.1', port: hl7Port },
+            codeMap: [{ code: 'HEMA', panel: 'CBC' }],
+        });
+        expect(res.status).toBe(201);
+        await until(() => service.instruments.states().some((st) => st.id === res.body._id && st.state === 'listening'), { timeout: 30_000 });
+        const order = await receivedOrder(16);
+        const barcode = order.specimens[0].barcode;
+        const before = service.queue.stats().pending;
+
+        const known = await hl7Query('127.0.0.1', hl7Port, barcode);
+        expect(known.status).toBe('OK');
+        expect(known.orders.map(workOrderOf)).toEqual([{ sampleId: barcode, tests: ['HEMA'], priority: 'R' }]);
+        expect(await hl7Query('127.0.0.1', hl7Port, '999999999999')).toEqual({ status: 'NF', orders: [] });
+        // Queries and the analyzer's ORL answers aren't messages for Scopex.
+        expect(service.queue.stats().pending).toBe(before);
+    }, 45_000);
+});
+
 describe('Scopex → bridge → label printer', () => {
     let printer, printerPort, fake, Specimen;
     const jobs = [];
@@ -184,7 +210,7 @@ describe('Scopex → bridge → label printer', () => {
         printerPort = await freePort();
         fake = await fakePrinter(printerPort, (zpl) => jobs.push(zpl));
         const res = await agents.admin.post('/api/v1/printers').send({ name: 'Bench Zebra', bridge: loadIdentity(dir).bridgeId, host: '127.0.0.1', port: printerPort, dpi: 203, isDefault: true });
-        expect(res.status).toBe(201);
+        expect(res.status, JSON.stringify(res.body)).toBe(201);
         printer = res.body;
     });
     afterAll(async () => {

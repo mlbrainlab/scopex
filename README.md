@@ -33,7 +33,7 @@ What works today:
 | 2 Core LIS ✓ | Configurable test catalogue (units, reference ranges, LOINC), patients, orders, specimen barcodes and label printing, review → verify → release workflow, corrections, printable patient report, two-factor sign-in, tamper-evident audit log |
 | 3 Imports | CSV/Excel import with column mapping, HL7 file import, PDF attachments |
 | 4 Lab bridge ✓ | On-site service connecting analyzers over ASTM (E1381/E1394) and HL7 v2/MLLP, serial or TCP; analyzer simulator; Zebra (ZPL) label printing |
-| 5 EMR interface | Orders in (ORM^O01, OML^O21), results out (ORU^R01) with acknowledgements and retries, file export (SFTP later), HL7 analyzer host query |
+| 5 EMR interface ✓ | Orders in (ORM^O01, OML^O21), results out (ORU^R01) with acknowledgements and retries, file export (SFTP later), HL7 analyzer host query |
 | 6 FHIR R4 | Patient, ServiceRequest, DiagnosticReport and Observation APIs |
 | 7 Release readiness | Backup and restore, monitoring, validation toolkit, v1.0 |
 

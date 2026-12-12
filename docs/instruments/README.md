@@ -33,7 +33,7 @@ Scopex settings: protocol HL7, "Analyzer connects to the bridge" on the port giv
 | Sample ID | O.3 (specimen ID) |
 | Test and result codes | `^^^CBC` in O.5; LOINC in R.3 (`^^^718-7`); units in ASCII (`10*9/L`) |
 | QC samples | `--qc`: action code `Q` in O.12 |
-| Host query | `--query`: a Q record for the samples (`^<sample ID>` in Q.3), and prints the tests in the answer |
+| Host query | `--query`: a Q record for the samples (`^<sample ID>` in Q.3), or with HL7 a QBP^Q11 per sample; prints the tests in the answer |
 
 ```bash
 npm run simulate -- --astm --connect 127.0.0.1:5101 --sample 261211-0001
@@ -57,7 +57,7 @@ Tested with: software version …, Scopex version …, by <lab or person>.
 
 ## Messages
 - Where the sample ID is: OBR-3 / OBR-2 / SPM-2 / ASTM O-record field 3 …
-- Host query (ASTM): does it ask? Which codes does it expect in the answer?
+- Host query: does it ask (ASTM Q records, HL7 QBP^Q11 or another query)? Which codes does it expect in the answer? Over HL7, does it take the work as OML^O33 after RSP^K11, as IHE LAW describes, or inside the response?
 - Result codes the analyzer sends, and the catalogue analyte each maps to:
 
 | Analyzer code | Meaning | Catalogue test · result |

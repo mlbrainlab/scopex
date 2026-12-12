@@ -287,7 +287,7 @@ function InstrumentDrawer({ instrument, onClose, onSaved }) {
       name: form.name.trim(),
       bridge: form.bridge,
       driver: form.driver,
-      hostQuery: form.driver === "astm" && form.hostQuery,
+      hostQuery: form.hostQuery,
       transport:
         form.kind === "serial"
           ? {
@@ -549,21 +549,19 @@ function InstrumentDrawer({ instrument, onClose, onSaved }) {
           </div>
         )}
 
-        {form.driver === "astm" && (
-          <label className="check-line">
-            <input
-              type="checkbox"
-              checked={form.hostQuery}
-              onChange={set("hostQuery")}
-            />
-            <span>
-              <strong>{t("instruments.hostQuery")}</strong>
-              <span className="muted small block">
-                {t("instruments.hostQueryHelp")}
-              </span>
+        <label className="check-line">
+          <input
+            type="checkbox"
+            checked={form.hostQuery}
+            onChange={set("hostQuery")}
+          />
+          <span>
+            <strong>{t("instruments.hostQuery")}</strong>
+            <span className="muted small block">
+              {t("instruments.hostQueryHelp")}
             </span>
-          </label>
-        )}
+          </span>
+        </label>
 
         <fieldset className="field">
           <legend>{t("instruments.results")}</legend>

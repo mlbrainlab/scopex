@@ -140,6 +140,12 @@ The bridge opens the port again every 5 seconds while it can't. The Instruments 
 
 ## Host query and the bridge's copy of orders
 
+An analyzer that reads a tube's barcode can ask which tests to run: ASTM analyzers with a request (Q) record, HL7 analyzers with **QBP^Q11** (IHE LAW, query `WOS`, the specimen ID in QPD-3). Tick **Answer host queries** on the instrument and map the tests it should run. An HL7 analyzer gets **RSP^K11** at once (QAK-2 `OK`, or `NF` when the tube has no open order), then for an order an **OML^O33** with the patient, the specimen and one OBR per test in its codes; its ORL^O34 answer is only logged. Queries are never recorded as results. HL7 host query needs a bridge from Phase 5c or later; an older bridge records the queries as messages instead.
+
+```bash
+npm run simulate -- --query --connect 127.0.0.1:5100 --sample 261211-0001
+```
+
 For instruments that answer host queries, the bridge keeps a copy of the open orders it may be asked about: orders with a specimen collected or received in the last 7 days, for the tests in those instruments' analyzer codes. For each it keeps the barcode and accession, the tests, the priority, and the patient's MRN, name, date of birth and sex. That is what the analyzer needs, and nothing more. The copy is replaced when the orders change (at most once a minute), nothing in it is older than 7 days, and it is deleted when no instrument on the bridge uses host query. Each fetch is recorded in the audit log, with the number of orders only. Treat the bridge computer as holding patient data: keep it in the lab, with its disk encrypted where you can.
 
 ## Label printers
