@@ -10,16 +10,30 @@ When a verifier (or admin) verifies results, Scopex records on that version of t
 - **when**: the time, to the millisecond;
 - **what**: the exact values verified, as a version that can no longer change;
 - **who entered them**, and every person who saved that version, so two-person verification can refuse anyone of them;
-- an **audit row** (`report.verify`) in the tamper-evident audit log, naming the person, the order and the test.
+- the **signature**, when the lab asks for one (below): how it was made (`password`), what it means (`reviewed_and_approved_for_release`) and when;
+- an **audit row** (`report.verify`) in the tamper-evident audit log, naming the person, the order and the test, and whether the release was signed.
 
-The patient report prints "Entered by … · Verified by … · time" for each test.
+The patient report prints "Entered by … · Verified and signed by … · time" for each signed test ("Verified by" when unsigned).
 
 How the person proved who they were: a password and, for verifiers and admins always, a code from an authenticator app (or a single-use backup code) at sign-in. Sessions last a working shift (12 hours, renewed hourly while used); devices are never remembered.
 
+### Signing a release
+
+With **Sign releases with a password** on (Lab settings; on by default, also for installs upgraded from earlier versions), verifying opens a signing step:
+
+- it states what signing means: *"By signing, I confirm that I reviewed these results and approve their release"*, and names the person signing;
+- the verifier enters their own password, for every release. The server checks it against the signed-in account; it is never stored, logged or written to the audit log;
+- a wrong password is refused and recorded (`report.sign_failed`, with the attempts left). Five wrong passwords within 15 minutes end all that person's sessions (`auth.signed_out_after_failed_signatures`), and signing stays refused until the 15 minutes pass;
+- checks that would refuse the release anyway (role, two-person verification, results changed meanwhile) come first and cost no attempt.
+
+Turning signing off asks for confirmation and is recorded in the audit log, as is turning it back on. Releases made while it is off record `signed: false`.
+
+Not signed this way: records imported from an earlier system (released there; marked as imported wherever shown) and results an analyzer sends (they still need a verifier's release).
+
 ### What Scopex does not do
 
-- **No signature step at verification.** Scopex doesn't ask for the password or a code again at the moment of verifying. The signing person is the one signed in, as shown on every screen. If your rules need a separate signing action at verification, it is not in this version.
-- **No stated meaning beyond "verified".** The meaning of a verification is your procedure's. Write it into your SOP (for example: "Verifying in Scopex means I reviewed and approve the results for release").
+- **The meaning is fixed.** Every signature means review and approval for release; there are no other meanings (such as authorship or responsibility) to choose from.
+- **The password only.** The signature uses the password, not an authenticator code (sign-in already needs both for verifiers and admins).
 - **No cryptographic signature on each record.** Integrity rests on access control and the tamper-evident audit log ([design](../audit-log.md)), not on per-record signatures.
 
 ## What Scopex keeps

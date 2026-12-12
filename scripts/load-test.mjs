@@ -80,8 +80,10 @@ if (demo.status !== 200) {
     exit(2);
 }
 const jars = {};
+const passwords = {};
 for (const a of demo.body.accounts) {
     jars[a.role] = {};
+    passwords[a.role] = a.password;
     // Sign-in is rate limited: a run right after another waits its turn.
     for (let attempt = 1; ; attempt++) {
         const r = await call(jars[a.role], 'POST', '/api/auth/sign-in/email', { email: a.email, password: a.password });
@@ -111,7 +113,8 @@ await pool(
             must(await call(tech, 'POST', `/api/v1/specimens/${s._id}/receive`), 'receive');
         }
         must(await call(tech, 'POST', `/api/v1/reports/${acc}/CBC/submit`, { values: { ...CBC, Hemoglobin: (11 + (i % 60) / 10).toFixed(1) } }), 'submit');
-        must(await call(jars.verifier, 'POST', `/api/v1/reports/${acc}/CBC/verify`, {}), 'verify');
+        // Signed with the demo verifier's password, as the lab's setting may ask.
+        must(await call(jars.verifier, 'POST', `/api/v1/reports/${acc}/CBC/verify`, { password: passwords.verifier }), 'verify');
         seeded.push({ accession: acc, patient: made.order.patient?._id ?? made.order.patient, mrn: `LOAD-${run}-${i}` });
     },
 );

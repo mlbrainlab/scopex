@@ -11,10 +11,11 @@ import { validate } from '../middleware/errors.js';
 import { auditReq } from '../audit.js';
 import { ROLES } from '../roles.js';
 import { refreshOrderStatus } from '../orders/status.ts';
-import { Problem, handle } from '../problem.ts';
+import { Problem, changed, handle } from '../problem.ts';
 import { loadContext as load, patientContext, requireWorkable, saveResults, writeReport as write } from '../results/save.ts';
 import { publicPatient } from './patients.js';
 import { ensureDeliveryCollections, queueReleased } from '../emr/deliveries.ts';
+import { SIGNATURE_MEANING, checkSignature, signingRequired } from '../results/signature.ts';
 
 const rev = z.number().int().nonnegative().optional();
 const entrySchema = z.object({
@@ -25,6 +26,8 @@ const entrySchema = z.object({
     rev,
 });
 const revSchema = z.object({ rev });
+// The password is checked and dropped: never stored, logged or audited.
+const verifySchema = z.object({ rev, password: z.string().min(1).max(1000).optional() });
 const sendBackSchema = z.object({ comment: z.string().trim().min(1).max(1000), rev });
 const correctSchema = z.object({ reason: z.string().trim().min(1).max(300), rev });
 const listQuery = z.object({ status: z.enum(REPORT_STATUSES).default('awaiting_review') });
@@ -114,6 +117,7 @@ export function reportsRouter() {
                 patientContext: patientContext(ctx.patient, ctx.specimen),
                 previous,
                 twoPersonVerification: twoPerson,
+                signAtVerification: signingRequired(settings),
                 enteredByMe: Boolean(v?.editors?.some((e) => e.id === req.user.id)),
             });
         }),
@@ -148,7 +152,7 @@ export function reportsRouter() {
     router.post(
         '/:accession/:code/verify',
         requireRole(...VERIFIERS),
-        validate(revSchema),
+        validate(verifySchema),
         handle(async (req, res) => {
             const ctx = await loadContext(req);
             requireWorkable(ctx);
@@ -159,6 +163,10 @@ export function reportsRouter() {
             if (settings.twoPersonVerification && version.editors.some((e) => e.id === req.user.id)) {
                 throw new Problem(403, 'same_person', 'You entered these results, so someone else has to verify them.');
             }
+            // Stale or refused before the password is checked, so it isn't counted.
+            if (req.valid.body.rev != null && req.valid.body.rev !== ctx.report.rev) throw changed();
+            const signed = signingRequired(settings);
+            if (signed) await checkSignature(req, req.valid.body.password, entityId(ctx));
             const now = new Date();
             // The release and the results for EMR interfaces are written
             // together: a release is never left unsent.
@@ -173,6 +181,7 @@ export function reportsRouter() {
                             $set: {
                                 [`versions.${i}.verifiedBy`]: actorOf(req),
                                 [`versions.${i}.verifiedAt`]: now,
+                                ...(signed ? { [`versions.${i}.signature`]: { method: 'password', meaning: SIGNATURE_MEANING, at: now } } : {}),
                                 status: 'released',
                                 ...(ctx.report.releasedAt ? {} : { releasedAt: now }),
                             },
@@ -189,7 +198,7 @@ export function reportsRouter() {
                 action: 'report.verify',
                 entity: 'report',
                 entityId: entityId(ctx),
-                details: { code: ctx.code, version: version.n, twoPersonVerification: settings.twoPersonVerification },
+                details: { code: ctx.code, version: version.n, twoPersonVerification: settings.twoPersonVerification, signed },
             });
             res.json({ report: await Report.findById(ctx.report._id).lean() });
         }),

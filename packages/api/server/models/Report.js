@@ -42,6 +42,9 @@ const VersionSchema = new mongoose.Schema(
         submittedAt: Date,
         verifiedBy: actor,
         verifiedAt: Date,
+        // The verifier's electronic signature, when the lab asks for one:
+        // how they proved it was them and what signing meant. No secrets.
+        signature: { _id: false, method: String, meaning: String, at: Date },
         correctionReason: String,
         reviewNotes: [{ _id: false, by: actor, at: Date, comment: String }],
         // Where the values came from when not typed in: an import batch, or

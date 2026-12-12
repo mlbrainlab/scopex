@@ -5,6 +5,7 @@ import { errorMessage, fetchReport, sendBackReport, verifyReport } from '../lib/
 import { ageText, currentVersion, formatDateTime, formatDay, formatFullDateTime, patientName, reportState, sexLabel } from '../lib/lis';
 import { isCritical } from '@scopex/shared/flags';
 import ReasonDrawer from '../components/ReasonDrawer';
+import SignDrawer from '../components/SignDrawer';
 import ResultsTable from '../components/ResultsTable';
 import StatusBadge from '../components/StatusBadge';
 import { useToast } from '../components/Toast';
@@ -18,6 +19,7 @@ export default function ReviewPage() {
     const [data, setData] = useState(null);
     const [error, setError] = useState(null);
     const [sendingBack, setSendingBack] = useState(false);
+    const [signing, setSigning] = useState(false);
     const [busy, setBusy] = useState(false);
 
     const load = useCallback(() => {
@@ -47,19 +49,27 @@ export default function ReviewPage() {
     const ownEntry = data.enteredByMe && data.twoPersonVerification;
     const critical = (version?.values ?? []).filter((v) => isCritical(v.flag));
 
-    const verify = async () => {
+    // Resolves to null when released, or to a message for the signing drawer
+    // when the password was wrong.
+    const verify = async (password) => {
         setBusy(true);
         try {
-            await verifyReport(accession, code, report.rev);
+            await verifyReport(accession, code, report.rev, password);
             notify(t('review.released', { test: panel?.name ?? code, accession }));
             navigate('/review');
+            return null;
         } catch (err) {
+            const body = err?.response?.data;
+            if (body?.code === 'wrong_password') return t('sign.wrong', { count: body.attemptsLeft ?? 0 });
+            setSigning(false);
             notify(errorMessage(err, t('common.failed')), 'error');
             load();
+            return null;
         } finally {
             setBusy(false);
         }
     };
+    const startVerify = () => (data.signAtVerification ? setSigning(true) : verify());
 
     const sendBack = async (comment) => {
         try {
@@ -104,7 +114,7 @@ export default function ReviewPage() {
                             {t('review.sendBack')}
                         </button>
                         {!ownEntry && (
-                            <button type="button" className="btn btn-primary" disabled={busy} onClick={verify}>
+                            <button type="button" className="btn btn-primary" disabled={busy} onClick={startVerify}>
                                 {t('review.verify')}
                             </button>
                         )}
@@ -160,6 +170,8 @@ export default function ReviewPage() {
                     <p className="notes">{version.comment}</p>
                 </section>
             )}
+
+            <SignDrawer open={signing} onClose={() => setSigning(false)} onSign={verify} subtitle={`${panel?.name ?? code} · ${accession}`} />
 
             <ReasonDrawer
                 request={sendingBack || null}

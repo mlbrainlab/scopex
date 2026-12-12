@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import mongoose from 'mongoose';
 import request from 'supertest';
-import { startTestApp } from './test-helpers.js';
+import { startTestApp, PASSWORD } from './test-helpers.js';
 
 // FHIR R4: ServiceRequest, DiagnosticReport and Observation. Only released
 // results are offered. Every key is made here, at run time; all data is
@@ -52,7 +52,7 @@ async function submit(order, values = CBC) {
     expect(res.status, JSON.stringify(res.body)).toBe(200);
 }
 async function verify(order) {
-    expect((await agents.verifier.post(rurl(order.accession, 'verify')).send({})).status).toBe(200);
+    expect((await agents.verifier.post(rurl(order.accession, 'verify')).send({ password: PASSWORD })).status).toBe(200);
 }
 
 beforeAll(async () => {

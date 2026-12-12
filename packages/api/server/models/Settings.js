@@ -35,6 +35,10 @@ const SettingsSchema = new mongoose.Schema(
         reportFooter: { type: String, default: '' },
         timezone: { type: String, default: defaultTimezone },
         twoPersonVerification: { type: Boolean, default: true },
+        // Verifiers sign each release with their password. Settings saved
+        // before this switch existed have no value, which counts as on
+        // (results/signature.ts). Every change is audited.
+        signAtVerification: { type: Boolean, default: true },
         // Whether records imported from an earlier system go out through the
         // HL7, FHIR and file interfaces (Phases 5-6). Off: they are shown in
         // Scopex only. Every change is audited.
