@@ -69,7 +69,7 @@ Both show the latest record's number and fingerprint. Write them down somewhere 
 
 ## Trying it out: demo mode
 
-Put `DEMO_MODE=true` in `.env` to skip creating an admin. Scopex then creates three test accounts, **Demo Admin**, **Demo Technician** and **Demo Verifier** (so you can try two-person verification), loads the example test catalogue, and lists the accounts on the sign-in screen: one click signs you in, without two-factor sign-in while demo mode is on. Anyone who can open the site can do the same, as admin too, so use demo mode only with test data, never on an install that holds real patient data. Set it back to `false` (or remove it) to hide the accounts; they stay in the database until an admin deactivates them on the **Users** page.
+Put `DEMO_MODE=true` in `.env` to skip creating an admin. Scopex then creates three test accounts, **Demo Admin**, **Demo Technician** and **Demo Verifier** (so you can try two-person verification), loads the example test catalogue, and lists the accounts on the sign-in screen: one click signs you in, without two-factor sign-in while demo mode is on. Once signed in, **Demo mode** in the top bar switches to another test account in one click, to try entering results as the technician and verifying them as the verifier. Anyone who can open the site can do the same, as admin too, so use demo mode only with test data, never on an install that holds real patient data. Set it back to `false` (or remove it) to hide the accounts; they stay in the database until an admin deactivates them on the **Users** page.
 
 ## HTTPS
 

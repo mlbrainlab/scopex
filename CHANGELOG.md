@@ -2,6 +2,12 @@
 
 All notable changes to Scopex. Versions follow [semantic versioning](https://semver.org/).
 
+## 1.0.1 (2026-12-12)
+
+### Added
+
+- **Demo mode account switcher:** with `DEMO_MODE=true`, a *Demo mode* menu in the top bar switches between Demo Admin, Demo Technician and Demo Verifier in one click, without going back to the sign-in page.
+
 ## 1.0.0 (2026-12-12)
 
 The first release meant for laboratories. Upgrading from a 0.x install: read [the release notes](docs/release-notes-1.0.md) first.

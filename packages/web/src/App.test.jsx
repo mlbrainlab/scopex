@@ -151,6 +151,45 @@ test('no test accounts are shown when demo mode is off', async () => {
     }
 });
 
+test('in demo mode, the top bar switches to another test account', async () => {
+    const accounts = [
+        { email: 'admin@demo.test', name: 'Demo Admin', role: 'admin', password: 'demo-pass-1234' },
+        { email: 'technician@lab.test', name: 'Demo Technician', role: 'technician', password: 'demo-pass-1234' },
+    ];
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ accounts }) })));
+    try {
+        auth.session = user('technician');
+        auth.signIn.mockImplementation(async ({ email }) => {
+            auth.session = user('admin', { email });
+            return { error: null };
+        });
+        renderAt('/patients');
+        fireEvent.click(await screen.findByRole('button', { name: /demo mode/i }));
+        const menu = screen.getByRole('menu', { name: 'Switch test account' });
+        // The account signed in now is marked and can't be picked again.
+        const current = within(menu).getByRole('menuitemradio', { name: /Demo Technician/ });
+        expect(current).toHaveAttribute('aria-checked', 'true');
+        expect(current).toBeDisabled();
+        fireEvent.click(within(menu).getByRole('menuitemradio', { name: /Demo Admin/ }));
+        await waitFor(() => expect(auth.signIn).toHaveBeenCalledWith({ email: 'admin@demo.test', password: 'demo-pass-1234' }));
+        await waitFor(() => expect(window.location.pathname).toBe('/'));
+    } finally {
+        vi.unstubAllGlobals();
+    }
+});
+
+test('without demo mode there is no account switcher', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
+    try {
+        auth.session = user('technician');
+        renderAt('/patients');
+        await act(async () => {});
+        expect(screen.queryByRole('button', { name: /demo mode/i })).not.toBeInTheDocument();
+    } finally {
+        vi.unstubAllGlobals();
+    }
+});
+
 test('technicians see the worklist but not the admin menu', async () => {
     auth.session = user('technician');
     renderAt('/');

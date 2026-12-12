@@ -1241,6 +1241,69 @@ textarea.input {
     margin-left: auto;
 }
 
+.demo-switch {
+    position: relative;
+    margin-left: auto;
+}
+
+.demo-switch + .user-menu {
+    margin-left: 8px;
+}
+
+.demo-switch-button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 10px;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 999px;
+    background: transparent;
+    color: #fff;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.demo-switch-button:hover,
+.demo-switch-button[aria-expanded='true'] {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.demo-switch-button:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+}
+
+.demo-switch-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #f5b942;
+}
+
+.demo-switch-menu {
+    min-width: 280px;
+}
+
+.menu .demo-switch-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--text-primary);
+    font: inherit;
+}
+
+.menu .demo-switch-item:disabled {
+    cursor: default;
+}
+
+.menu .demo-switch-item[aria-checked='true'] {
+    background: var(--accent-soft);
+}
+
 .user-button {
     display: flex;
     align-items: center;

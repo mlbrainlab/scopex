@@ -1,6 +1,6 @@
 {
   "name": "scopex",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Open-source laboratory information system: report entry, analyzer interfaces, HL7/FHIR exchange",
   "license": "AGPL-3.0-only",
   "repository": {
