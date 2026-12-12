@@ -1,6 +1,6 @@
 {
   "name": "@scopex/web",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Scopex web app (React)",
   "private": true,
   "license": "AGPL-3.0-only",
@@ -11,7 +11,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@scopex/shared": "0.1.0",
+    "@scopex/shared": "1.0.0",
     "axios": "^1.22.0",
     "better-auth": "^1.7.30",
     "chart.js": "^4.6.3",
