@@ -17,25 +17,25 @@ Never put backups where the people they protect against can change them: copy th
 
 ### Docker
 
-Dump the database. `--oplog` makes the dump consistent even while Scopex is writing:
-
-```bash
-docker compose exec -T mongo mongodump --archive --oplog > scopex-$(date +%F).archive
-```
-
-The attachments:
-
-```bash
-docker compose run --rm --no-deps -v "$PWD":/backup app tar czf /backup/uploads-$(date +%F).tgz -C /data uploads
-```
-
-Then write down the audit log's latest row, somewhere apart from the backups (a ticket, an email to yourself, the backup log):
+First write down the audit log's latest row, somewhere apart from the backups (a ticket, an email to yourself, the backup log):
 
 ```bash
 docker compose run --rm app npm run audit:verify
 ```
 
-It prints `Latest row: <seq> <hash>`. Checking against that later, with `npm run audit:verify -- --expect <seq>:<hash>`, shows whether rows up to that point were changed or removed since, even by someone able to rewrite the whole chain.
+It prints `Latest row: <seq> <hash>`. Do this **before** the dump, so that row is certainly in it. Checking against that row later, with `npm run audit:verify -- --expect <seq>:<hash>`, shows whether rows up to that point were changed or removed since, even by someone able to rewrite the whole chain.
+
+Then dump the database. `--oplog` makes the dump consistent even while Scopex is writing:
+
+```bash
+docker compose exec -T mongo mongodump --archive --oplog > scopex-$(date +%F).archive
+```
+
+And the attachments:
+
+```bash
+docker compose run --rm --no-deps -v "$PWD":/backup app tar czf /backup/uploads-$(date +%F).tgz -C /data uploads
+```
 
 ### Restoring with Docker
 
@@ -62,7 +62,7 @@ and sign in, open a recent order and its patient report.
 - **Database.** Atlas dedicated clusters (M10 and up) have Cloud Backup with snapshots and point-in-time restore: turn it on and set the retention to your lab's policy. The free and flex tiers have no point-in-time restore. On any tier you can also dump with the MongoDB Database Tools from a trusted computer: `mongodump --uri "$MONGO_URI" --archive > scopex.archive` and restore with `mongorestore --uri … --archive --drop`.
 - **Attachments.** Vercel Blob stores files but doesn't back them up for you. Copy the store's files regularly (the Blob SDK can list and download them) to storage you control.
 - **Secrets.** Keep a copy of the environment variables, `BETTER_AUTH_SECRET` above all, outside Vercel.
-- Run `npm run audit:verify` against the production database from a trusted computer, with `MONGO_URI` set, to record and check the latest audit row as above.
+- Run `npm run audit:verify` against the production database from a trusted computer, with `MONGO_URI` set, to record the latest audit row before each dump and to check it after a restore, as above. Atlas snapshots are taken on a schedule: record a row shortly before each one, or use one recorded before the snapshot you restore.
 
 ### Practise
 
