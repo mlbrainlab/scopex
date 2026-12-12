@@ -1,3 +1,4 @@
+import monitoringRouter from './routes/monitoring.ts';
 import express from 'express';
 import helmet from 'helmet';
 import path from 'node:path';
@@ -66,6 +67,8 @@ export function createApp({ storage = createStorage(), serveStatic = config.serv
     app.use(requestLogger());
 
     app.get('/api/v1/health', (_req, res) => res.json({ ok: true }));
+    // Readiness and metrics connect to the database themselves.
+    app.use('/api/v1', monitoringRouter());
 
     // Everything below needs the database.
     app.use('/api', async (_req, _res, next) => {

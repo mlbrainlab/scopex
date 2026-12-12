@@ -86,17 +86,7 @@ MongoDB is not published on the host; only the Scopex container can reach it.
 
 ### Backups
 
-Back up both volumes regularly and test restoring them. A simple database dump:
-
-```bash
-docker compose exec -T mongo mongodump --archive --db scopex > scopex-$(date +%F).archive
-```
-
-And the attachments:
-
-```bash
-docker compose run --rm -v "$PWD":/backup app tar czf /backup/uploads-$(date +%F).tgz -C /data uploads
-```
+Back up the database, the attachments and `.env` (its `BETTER_AUTH_SECRET` is needed to read two-factor sign-in data), and practise restoring them: see [Backup and restore](operations.md#backup-and-restore). [Operations](operations.md) also covers monitoring.
 
 ## Updating
 

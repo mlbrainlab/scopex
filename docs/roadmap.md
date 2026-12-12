@@ -88,6 +88,10 @@ Lab bridge (Node service) ──────────────┘   push: 
   - **Version skew.** The bridge reads its instruments one by one; an instrument a bridge doesn't understand is reported as unsupported, and the rest keep running.
   - **HL7 analyzer host query (Phase 5c).** QBP^Q11 is looked up as ASTM queries are (live, else the bridge's copy), answered RSP^K11 (QAK OK or NF), then the work is sent as OML^O33 in the analyzer's codes, as IHE LAW describes. Queries and the analyzer's ORL^O34 answers are never queued as results. Analyzers that expect the work inside the response, or use QRY^Q02, need an instrument profile first.
   - **SFTP export (Phase 5d).** `ssh2` on the bridge only. The bridge makes its own Ed25519 key and shows Scopex only the public key: no SFTP password is stored anywhere. The server's host key fingerprint is required and checked before login (no trust on first use). Write to a hidden temporary name, then rename; an existing target counts as delivered. SFTP results go only to bridges that report `emr-sftp`, so an older bridge never leases what it can't send.
+- **Phase 7 standing decisions:**
+  - **Health:** `/api/v1/health` is liveness and never touches the database; `/api/v1/health/ready` pings it with a 3 s limit and drives the Docker health check. Both say ok or not, nothing more, without signing in.
+  - **Metrics** in the Prometheus text format at `/api/v1/metrics`, only with a `MONITORING_TOKEN` bearer (32+ characters) and absent without one; a session cookie never opens it. Counts, ages and admin-given names only, no new package.
+  - **Backups** are the platform's tools (`mongodump --oplog`, Atlas Cloud Backup), documented with a restore drill that ends with `audit:verify --expect` against a row recorded apart from the backup. `BETTER_AUTH_SECRET` and the bridges' data folders are part of what to keep.
 - **Phase 6 standing decisions:**
   - **SMART Backend Services only**, at `/fhir/r4`: client_credentials with a JWT signed by the client (RS384 or ES384), verified with `node:crypto`: no JWT package. Only public keys pasted by an admin; Scopex never fetches a `jwks_uri` (no outbound requests a client controls).
   - **Opaque access tokens**, five minutes, stored as SHA-256 hashes with a TTL. No signing secret to manage; turning a client off, changing its keys or narrowing what it reads ends its tokens at once.
@@ -124,7 +128,7 @@ Lab bridge (Node service) ──────────────┘   push: 
 | 4 Bridge + analyzers | 4a: bridge service (also a Compose service), pairing and signed requests, HL7/MLLP analyzers, simulator, instruments, message log and unmatched results. 4b: ASTM over TCP and serial, host query. 4c: ZPL label printing through outbox jobs | Done |
 | 5 EMR interface | 5a: ORM/OML orders in through the bridge. 5b: ORU^R01 out with ACK, retry and dead-letter handling; file export; resend. 5c: HL7 analyzer host query (QBP^Q11). 5d: SFTP export | Done |
 | 6 FHIR R4 | 6a: SMART Backend Services auth, FHIR clients, CapabilityStatement, Patient. 6b: ServiceRequest, DiagnosticReport and Observation read and search | Done |
-| 7 Release readiness | Backup/restore docs, monitoring hooks, load test, validation toolkit, v1.0 release | |
+| 7 Release readiness | 7a: backup/restore guide and drill, readiness check, metrics. 7b: load test. 7c: validation toolkit, v1.0 release | In progress |
 
 ## Target data model
 
