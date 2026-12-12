@@ -2,7 +2,7 @@
 
 All notable changes to Scopex. Versions follow [semantic versioning](https://semver.org/).
 
-## Unreleased: planned 1.0.0
+## 1.0.0 (2026-12-12)
 
 The first release meant for laboratories. Upgrading from a 0.x install: read [the release notes](docs/release-notes-1.0.md) first.
 

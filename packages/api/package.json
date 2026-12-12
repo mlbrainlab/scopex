@@ -1,6 +1,6 @@
 {
   "name": "@scopex/api",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Scopex API: one Express app for Docker, local development and Vercel",
   "private": true,
   "license": "AGPL-3.0-only",
@@ -15,7 +15,7 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@scopex/shared": "0.1.0",
+    "@scopex/shared": "1.0.0",
     "@vercel/blob": "^2.9.0",
     "better-auth": "^1.7.30",
     "dotenv": "^18.0.10",
