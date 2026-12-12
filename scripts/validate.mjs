@@ -13,12 +13,13 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir, type as osType, release as osRelease } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { argv, exit, version as nodeVersion } from 'node:process';
 
 const args = {};
 for (let i = 2; i < argv.length; i++) if (argv[i].startsWith('--')) args[argv[i].slice(2)] = argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : 'true';
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = path.resolve(args.out ?? path.join(root, 'validation-reports'));
 const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 const { requirements } = JSON.parse(readFileSync(path.join(root, 'docs/validation/requirements.json'), 'utf8'));
@@ -35,7 +36,7 @@ const git = (...a) => {
 
 console.log('Running the test suite (a few minutes)…');
 const raw = path.join(tmpdir(), `scopex-validate-${process.pid}.json`);
-const run = spawnSync('npx', ['vitest', 'run', '--reporter=json', `--outputFile=${raw}`], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, CI: 'true' } });
+const run = spawnSync('npx', ['vitest', 'run', '--reporter=json', `--outputFile=${raw}`], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, CI: 'true' }, shell: process.platform === 'win32' });
 let suite;
 try {
     suite = JSON.parse(readFileSync(raw, 'utf8'));
@@ -63,8 +64,10 @@ const rows = requirements.map((r) => {
     }
     const failed = found.filter((t) => t.status === 'failed');
     const passed = found.filter((t) => t.status === 'passed');
-    const status = unmatched.length || failed.length || !passed.length ? 'FAIL' : 'PASS';
-    return { ...r, status, passed: passed.length, failed, unmatched, skipped: found.length - passed.length - failed.length };
+    // A skipped test proves nothing: it fails the requirement too.
+    const skipped = found.filter((t) => t.status !== 'passed' && t.status !== 'failed');
+    const status = unmatched.length || failed.length || skipped.length || !passed.length ? 'FAIL' : 'PASS';
+    return { ...r, status, passed: passed.length, failed, unmatched, skipped };
 });
 const untraced = tests.filter((t) => !traced.has(t));
 
@@ -101,12 +104,21 @@ if (args.url) {
         if (res.status !== 200 || running !== pkg.version) throw new Error(`it runs ${running ?? 'an unknown version'}`);
         return running;
     });
-    await check('Security headers on the web app', async () => {
-        const { res } = await get('/');
-        const need = { 'content-security-policy': /frame-ancestors 'none'/, 'x-content-type-options': /nosniff/, 'strict-transport-security': base.startsWith('https:') ? /max-age=\d+/ : /.*/ };
-        const missing = Object.entries(need).filter(([h, re]) => (base.startsWith('https:') || h !== 'strict-transport-security') && !re.test(res.headers.get(h) ?? ''));
-        if (missing.length) throw new Error(`missing or weak: ${missing.map(([h]) => h).join(', ')}`);
+    await check('Security headers on the API', async () => {
+        const { res } = await get('/api/v1/health');
+        const csp = res.headers.get('content-security-policy') ?? '';
+        const problems = [];
+        if (!/frame-ancestors 'none'/.test(csp)) problems.push("CSP with frame-ancestors 'none'");
+        if (!/nosniff/.test(res.headers.get('x-content-type-options') ?? '')) problems.push('X-Content-Type-Options');
+        if (base.startsWith('https:') && !/max-age=\d+/.test(res.headers.get('strict-transport-security') ?? '')) problems.push('Strict-Transport-Security');
+        if (problems.length) throw new Error(`missing: ${problems.join(', ')}`);
         return 'CSP, nosniff' + (base.startsWith('https:') ? ', HSTS' : '');
+    });
+    await check('The web page can\'t be framed by other sites', async () => {
+        const { res } = await get('/');
+        const csp = res.headers.get('content-security-policy') ?? '';
+        if (!/frame-ancestors 'none'/.test(csp) && !/deny/i.test(res.headers.get('x-frame-options') ?? '')) throw new Error("no frame-ancestors 'none' or X-Frame-Options: DENY");
+        return /default-src/.test(csp) ? 'full CSP' : "frame-ancestors 'none'";
     });
     await check('Demo mode is off (no published test accounts)', async () => {
         const { res } = await get('/api/v1/demo/accounts');
@@ -157,6 +169,7 @@ const md = [
             `### ${r.id}: what failed`,
             ``,
             ...r.failed.map((t) => `- Test failed: \`${t.file}\`: ${esc(t.name)}${t.failure ? `: ${esc(t.failure)}` : ''}`),
+            ...r.skipped.map((t) => `- Test not run (${t.status}): \`${t.file}\`: ${esc(t.name)}`),
             ...r.unmatched.map((ref) => `- No test found for \`${ref.file}\`${ref.match ? ` matching "${esc(ref.match)}"` : ''}`),
             ...(r.passed || r.failed.length || r.unmatched.length ? [] : ['- No test passed']),
             ``,
@@ -183,7 +196,7 @@ const md = [
 mkdirSync(outDir, { recursive: true });
 const base = path.join(outDir, `scopex-${pkg.version}-validation-${stamp}`);
 writeFileSync(`${base}.md`, md);
-writeFileSync(`${base}.json`, JSON.stringify({ version: pkg.version, commit, localChanges: Boolean(dirty), node: nodeVersion, at: new Date().toISOString(), by: args.by ?? null, ok, totals, requirements: rows.map(({ failed, unmatched, ...r }) => ({ ...r, failed: failed.map((t) => t.name), unmatched })), live, tests }, null, 2));
+writeFileSync(`${base}.json`, JSON.stringify({ version: pkg.version, commit, localChanges: Boolean(dirty), node: nodeVersion, at: new Date().toISOString(), by: args.by ?? null, ok, totals, requirements: rows.map(({ failed, unmatched, skipped, ...r }) => ({ ...r, failed: failed.map((t) => t.name), skipped: skipped.map((t) => t.name), unmatched })), live, tests }, null, 2));
 console.log(`\n${ok ? 'PASS' : 'FAIL'}: ${totals.passed}/${totals.tests} tests passed; ${rows.filter((r) => r.status === 'PASS').length}/${rows.length} requirements met${live.length ? `; ${live.filter((c) => c.ok).length}/${live.length} install checks passed` : ''}.`);
 console.log(`Report: ${base}.md`);
 exit(ok ? 0 : 1);

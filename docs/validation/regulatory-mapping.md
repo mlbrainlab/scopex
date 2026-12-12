@@ -4,7 +4,7 @@ Where Scopex helps a laboratory meet common requirements for laboratory informat
 
 ## CLIA: 42 CFR Part 493 (United States)
 
-Section numbers and wording were checked against the text of 42 CFR Part 493 (Subparts J and K) in December 2026. Verify against the current eCFR before relying on them.
+Section numbers and wording were checked in December 2026 against the Cornell Legal Information Institute's copy of 42 CFR Part 493 (Subparts J and K), as the official eCFR site could not be read then. Verify against the current eCFR before relying on them.
 
 | Section | What it requires (short) | How Scopex helps | Requirements | The lab's part |
 |---|---|---|---|---|

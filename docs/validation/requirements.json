@@ -10,7 +10,7 @@
     { "id": "ACC-2", "area": "Access", "text": "Accounts are created by admins only (no public sign-up) and only with existing roles.", "tests": [
       { "file": "packages/api/server/app.test.js", "match": "public sign-up" },
       { "file": "packages/api/server/app.test.js", "match": "role that does not exist" } ] },
-    { "id": "ACC-3", "area": "Access", "text": "Verifiers and admins must sign in with a password and a second factor (authenticator code or single-use backup code); devices are never remembered; only another admin can reset it.", "tests": [
+    { "id": "ACC-3", "area": "Access", "text": "Verifiers and admins must sign in with a password and a second factor (authenticator code or single-use backup code); devices are never remembered; it is reset only by another admin, or on the server with npm run reset-2fa.", "tests": [
       { "file": "packages/api/server/twofactor.test.js" },
       { "file": "packages/web/src/App.test.jsx", "match": "two-factor" },
       { "file": "packages/web/src/App.test.jsx", "match": "backup code" } ] },
@@ -18,8 +18,13 @@
       { "file": "packages/api/server/app.test.js", "match": "demo mode" },
       { "file": "packages/api/server/twofactor.test.js", "match": "demo mode" },
       { "file": "packages/web/src/App.test.jsx", "match": "demo mode is off" } ] },
-    { "id": "AUD-1", "area": "Audit trail", "text": "Sign-ins (failed ones too), admin actions and every read and write of patient data are recorded with who, when and what.", "tests": [
-      { "file": "packages/api/server/app.test.js", "match": "audit log" } ] },
+    { "id": "AUD-1", "area": "Audit trail", "text": "Sign-ins (failed ones too), admin actions, and reads and writes of patient records are recorded with who, when and what.", "tests": [
+      { "file": "packages/api/server/app.test.js", "match": "audit log" },
+      { "file": "packages/api/server/lis.test.js", "match": "audit rows name records" },
+      { "file": "packages/api/server/reports.test.js", "match": "audit rows name the test" },
+      { "file": "packages/api/server/historical.test.js", "match": "audited when changed" },
+      { "file": "packages/api/server/fhir-lab.test.js", "match": "counts, never values" },
+      { "file": "packages/api/server/audit.test.js", "match": "is itself recorded" } ] },
     { "id": "AUD-2", "area": "Audit trail", "text": "The audit log is tamper-evident: changed, removed, inserted or reordered rows are detected, also against a hash recorded earlier.", "tests": [
       { "file": "packages/api/server/audit.test.js" },
       { "file": "packages/web/src/App.test.jsx", "match": "audit log check" } ] },

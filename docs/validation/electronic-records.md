@@ -1,12 +1,12 @@
 # Signatures and records
 
-What Scopex records when people work, what it keeps and for how long, and what it doesn't do. Read this when your regulations or accreditor ask about electronic records and signatures, for example the US FDA's 21 CFR Part 11 where it applies to your lab (it applies to records an FDA regulation requires, so many clinical labs working only under CLIA are outside it; blood establishments and labs working for clinical-trial sponsors often are not).
+What Scopex records when people work, what it keeps and for how long, and what it doesn't do. Read this when your regulations or accreditor ask about electronic records and signatures (for example the US FDA's 21 CFR Part 11, if it applies to your lab: check with your quality or regulatory advisor).
 
 ## Verifying results
 
 When a verifier (or admin) verifies results, Scopex records on that version of the results:
 
-- **who**: the person's account (each person has their own; accounts are never shared and public sign-up is off);
+- **who**: the person's account (public sign-up is off and admins create accounts; your procedures should give each person their own and forbid sharing);
 - **when**: the time, to the millisecond;
 - **what**: the exact values verified, as a version that can no longer change;
 - **who entered them**, and every person who saved that version, so two-person verification can refuse anyone of them;
@@ -18,7 +18,7 @@ How the person proved who they were: a password and, for verifiers and admins al
 
 ### What Scopex does not do
 
-- **No signature step at verification.** Scopex doesn't ask for the password or a code again at the moment of verifying. The signing person is the one signed in, as shown on every screen. If your rules need a separate signing action (Part 11's "both components" at the first signing of a session, for example), say so: it is not in this version.
+- **No signature step at verification.** Scopex doesn't ask for the password or a code again at the moment of verifying. The signing person is the one signed in, as shown on every screen. If your rules need a separate signing action at verification, it is not in this version.
 - **No stated meaning beyond "verified".** The meaning of a verification is your procedure's. Write it into your SOP (for example: "Verifying in Scopex means I reviewed and approve the results for release").
 - **No cryptographic signature on each record.** Integrity rests on access control and the tamper-evident audit log ([design](../audit-log.md)), not on per-record signatures.
 
