@@ -5,6 +5,10 @@ import { requireAuth, requireRole } from '../middleware/session.js';
 import { validate } from '../middleware/errors.js';
 import { auditReq } from '../audit.js';
 import { isValidTimeZone } from '../orders/numbers.js';
+import { signingRequired } from '../results/signature.ts';
+
+// Switches added after a lab saved its settings read as their default.
+const withDefaults = (s) => ({ ...s, signAtVerification: signingRequired(s) });
 
 const updateSchema = z
     .object({
@@ -14,6 +18,7 @@ const updateSchema = z
         reportFooter: z.string().trim().max(500),
         timezone: z.string().refine(isValidTimeZone, 'Unknown timezone'),
         twoPersonVerification: z.boolean(),
+        signAtVerification: z.boolean(),
         exportHistorical: z.boolean(),
         containerTypes: z
             .array(z.string().trim().min(1).max(60))
@@ -37,7 +42,7 @@ export function settingsRouter() {
     const router = Router();
 
     router.get('/', requireAuth, async (_req, res) => {
-        res.json(await getSettings());
+        res.json(withDefaults(await getSettings()));
     });
 
     router.put('/', requireRole('admin'), validate(updateSchema), async (req, res) => {
@@ -53,11 +58,14 @@ export function settingsRouter() {
         if ('twoPersonVerification' in changes && changes.twoPersonVerification !== before.twoPersonVerification) {
             details.twoPersonVerification = changes.twoPersonVerification;
         }
+        if ('signAtVerification' in changes && changes.signAtVerification !== signingRequired(before)) {
+            details.signAtVerification = changes.signAtVerification;
+        }
         if ('exportHistorical' in changes && changes.exportHistorical !== before.exportHistorical) {
             details.exportHistorical = changes.exportHistorical;
         }
         await auditReq(req, { action: 'settings.update', entity: 'settings', entityId: 'lab', details });
-        res.json(after);
+        res.json(withDefaults(after));
     });
 
     return router;

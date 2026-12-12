@@ -96,6 +96,7 @@ function printableReport(detail, settings) {
                 enteredBy: version.enteredBy,
                 verifiedBy: version.verifiedBy,
                 verifiedAt: version.verifiedAt,
+                signature: version.signature,
                 correctionReason: version.correctionReason,
                 source: version.source?.kind,
             },

@@ -64,6 +64,10 @@
       { "file": "packages/api/server/reports.test.js", "match": "review and release" },
       { "file": "packages/api/server/reports.test.js", "match": "previous result" },
       { "file": "packages/web/src/results.test.jsx", "match": "verif" } ] },
+    { "id": "RES-7", "area": "Review and release", "text": "When the lab asks for signatures (the default), each release is signed: the verifier re-enters their password after a statement of what signing means; the signature (method, meaning, time) is kept on the version and shown on the report, the password never. Wrong passwords are audited, and five in 15 minutes end the person's sessions. Turning signing off is audited.", "tests": [
+      { "file": "packages/api/server/reports.test.js", "match": "electronic signature >" },
+      { "file": "packages/web/src/results.test.jsx", "match": "releasing needs the verifier’s password" },
+      { "file": "packages/web/src/results.test.jsx", "match": "patient report prints released results" } ] },
     { "id": "RES-5", "area": "Corrections", "text": "A correction is a new version that goes through review again; the released version never changes and stays on the report until the correction is released.", "tests": [
       { "file": "packages/api/server/reports.test.js", "match": "corrections >" },
       { "file": "packages/web/src/results.test.jsx", "match": "marks a correction" },

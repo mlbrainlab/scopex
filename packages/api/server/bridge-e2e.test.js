@@ -12,7 +12,7 @@ import { BridgeService } from '@scopex/bridge/service';
 import { astmOrdersIn, astmQuery, astmResults, astmTo, bloodCount, fakeEmr, fakePrinter, hl7Query, workOrderOf, labelCount, ormMessage, oruMessage, sendTo, sendWhenConnected } from '@scopex/bridge/simulator';
 import { fakeSftp } from '@scopex/bridge/fakeSftp';
 import { loadSshKey } from '@scopex/bridge/transports/sftp';
-import { startTestApp } from './test-helpers.js';
+import { startTestApp, PASSWORD } from './test-helpers.js';
 
 // The whole path over real sockets: a simulated analyzer → the lab bridge →
 // the API over HTTP → the order's report. All data is synthetic.
@@ -322,7 +322,7 @@ describe('Scopex → bridge → EMR', () => {
         const detail = await agents.technician.get(`/api/v1/orders/${order.accession}`);
         for (const sp of detail.body.specimens) await agents.technician.post(`/api/v1/specimens/${sp._id}/receive`);
         expect((await agents.technician.post(`/api/v1/reports/${order.accession}/CBC/submit`).send({ values: CBC_OK })).status).toBe(200);
-        expect((await agents.verifier.post(`/api/v1/reports/${order.accession}/CBC/verify`).send({})).status).toBe(200);
+        expect((await agents.verifier.post(`/api/v1/reports/${order.accession}/CBC/verify`).send({ password: PASSWORD })).status).toBe(200);
         return order.accession;
     }
 
@@ -373,7 +373,7 @@ describe('Scopex → bridge → EMR', () => {
             const accession = made.body.order.accession;
             for (const sp of (await agents.technician.get(`/api/v1/orders/${accession}`)).body.specimens) await agents.technician.post(`/api/v1/specimens/${sp._id}/receive`);
             expect((await agents.technician.post(`/api/v1/reports/${accession}/CBC/submit`).send({ values: CBC_OK })).status).toBe(200);
-            expect((await agents.verifier.post(`/api/v1/reports/${accession}/CBC/verify`).send({})).status).toBe(200);
+            expect((await agents.verifier.post(`/api/v1/reports/${accession}/CBC/verify`).send({ password: PASSWORD })).status).toBe(200);
             const done = await until(async () => {
                 const d = await Delivery.findOne({ accession, endpoint: res.body._id }).lean();
                 return d?.status === 'done' ? d : null;

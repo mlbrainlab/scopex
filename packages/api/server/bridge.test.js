@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { HEADERS, signRequest } from '@scopex/shared/bridge/sign';
-import { startTestApp } from './test-helpers.js';
+import { startTestApp, PASSWORD } from './test-helpers.js';
 
 // The lab bridge's side of the API: pairing, signed requests, analyzer
 // messages, unmatched results and the message log. All data is synthetic.
@@ -296,7 +296,7 @@ describe('analyzer results', () => {
         const r = await report(order);
         expect(r.status).toBe('awaiting_review');
         expect(r.versions.at(-1).enteredBy).toEqual({ id: `instrument:${review._id}`, name: `${review.name} (analyzer)` });
-        expect((await agents.verifier.post(`/api/v1/reports/${order.order.accession}/CBC/verify`).send({})).status).toBe(200);
+        expect((await agents.verifier.post(`/api/v1/reports/${order.order.accession}/CBC/verify`).send({ password: PASSWORD })).status).toBe(200);
     });
 
     test('a verifier who changed an analyzer’s results can’t verify them; another person can', async () => {
@@ -308,10 +308,10 @@ describe('analyzer results', () => {
         expect(submitted.status).toBe(200);
         const r = await report(order);
         expect(r.versions.at(-1).editors.map((e) => e.name)).toEqual([`${draft.name} (analyzer)`, 'Test verifier']);
-        const own = await agents.verifier.post(`/api/v1/reports/${order.order.accession}/CBC/verify`).send({});
+        const own = await agents.verifier.post(`/api/v1/reports/${order.order.accession}/CBC/verify`).send({ password: PASSWORD });
         expect(own.status).toBe(403);
         expect(own.body.code).toBe('same_person');
-        expect((await agents.admin.post(`/api/v1/reports/${order.order.accession}/CBC/verify`).send({})).status).toBe(200);
+        expect((await agents.admin.post(`/api/v1/reports/${order.order.accession}/CBC/verify`).send({ password: PASSWORD })).status).toBe(200);
     });
 
     test('incomplete or preliminary results stay drafts even on a review instrument', async () => {

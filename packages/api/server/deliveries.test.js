@@ -4,7 +4,7 @@ import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { signRequest } from '@scopex/shared/bridge/sign';
 import { parseMessage, value } from '@scopex/shared/hl7/message';
-import { startTestApp } from './test-helpers.js';
+import { startTestApp, PASSWORD } from './test-helpers.js';
 
 // Results out: released results sent to EMR interfaces through the lab
 // bridge, with retries, refusals and resending. All data is synthetic.
@@ -79,7 +79,7 @@ async function release(accession) {
     for (const s of detail.body.specimens) if (s.status !== 'received') expect((await agents.technician.post(`/api/v1/specimens/${s._id}/receive`)).status).toBe(200);
     const sub = await agents.technician.post(rurl(accession, 'submit')).send({ values: CBC_OK });
     expect(sub.status, JSON.stringify(sub.body)).toBe(200);
-    expect((await agents.verifier.post(rurl(accession, 'verify')).send({})).status).toBe(200);
+    expect((await agents.verifier.post(rurl(accession, 'verify')).send({ password: PASSWORD })).status).toBe(200);
     return accession;
 }
 
@@ -161,14 +161,14 @@ describe('results out', () => {
         expect((await agents.technician.post(rurl(accession, 'submit')).send({ values: CBC_OK })).status).toBe(200);
         const spy = vi.spyOn(Delivery, 'create').mockRejectedValueOnce(new Error('queue down'));
         try {
-            expect((await agents.verifier.post(rurl(accession, 'verify')).send({})).status).toBe(500);
+            expect((await agents.verifier.post(rurl(accession, 'verify')).send({ password: PASSWORD })).status).toBe(500);
         } finally {
             spy.mockRestore();
         }
         expect((await agents.technician.get(rurl(accession))).body.report.status).toBe('awaiting_review');
         expect(await Delivery.countDocuments({ accession })).toBe(0);
         // Verified again, it goes through.
-        expect((await agents.verifier.post(rurl(accession, 'verify')).send({})).status).toBe(200);
+        expect((await agents.verifier.post(rurl(accession, 'verify')).send({ password: PASSWORD })).status).toBe(200);
         expect(await Delivery.countDocuments({ accession })).toBe(1);
         const [d] = await leased();
         await ack(d, { outcome: 'accepted', ackCode: 'AA' });
@@ -269,7 +269,7 @@ describe('results out', () => {
         const corr = await agents.technician.post(rurl(accession, 'correct')).send({ reason: 'Wrong sample loaded' });
         expect(corr.status).toBe(200);
         expect((await agents.technician.post(rurl(accession, 'submit')).send({ values: { ...CBC_OK, Hemoglobin: '12.9' } })).status).toBe(200);
-        expect((await agents.verifier.post(rurl(accession, 'verify')).send({})).status).toBe(200);
+        expect((await agents.verifier.post(rurl(accession, 'verify')).send({ password: PASSWORD })).status).toBe(200);
         const all = await Delivery.find({ accession }).sort({ version: 1 }).lean();
         expect(all.map((d) => [d.version, d.status])).toEqual([
             [1, 'superseded'],

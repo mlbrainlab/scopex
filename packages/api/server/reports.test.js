@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { startTestApp } from './test-helpers.js';
+import { enrolTwoFactor, signIn, startTestApp, PASSWORD } from './test-helpers.js';
 
 // Results, review, release and corrections. All data is synthetic.
 let ctx, agents, AuditLog, Order, Report;
@@ -38,6 +38,104 @@ const save = (agent, order, values, extra = {}) => agent.put(url(order)).send({ 
 const submit = (agent, order, values, extra = {}) => agent.post(url(order, 'CBC', 'submit')).send({ values, ...extra });
 const orderStatus = async (order) => (await Order.findById(order.order._id).lean()).status;
 
+describe('electronic signature', () => {
+    async function waiting() {
+        const order = await receivedOrder();
+        expect((await submit(agents.technician, order, CBC_OK)).status).toBe(200);
+        return order;
+    }
+
+    test('releasing needs the verifier’s password; the signature is recorded, the password never', async () => {
+        const order = await waiting();
+        const unsigned = await agents.verifier.post(url(order, 'CBC', 'verify')).send({});
+        expect(unsigned.status).toBe(400);
+        expect(unsigned.body.code).toBe('signature_required');
+        const wrong = await agents.verifier.post(url(order, 'CBC', 'verify')).send({ password: 'not-the-password' });
+        expect(wrong.status).toBe(403);
+        expect(wrong.body).toMatchObject({ code: 'wrong_password', attemptsLeft: 4 });
+        expect((await Report.findOne({ order: order.order._id }).lean()).status).toBe('awaiting_review');
+
+        const review = await agents.verifier.get(url(order));
+        expect(review.body.signAtVerification).toBe(true);
+        const signed = await agents.verifier.post(url(order, 'CBC', 'verify')).send({ password: PASSWORD });
+        expect(signed.status).toBe(200);
+        const version = signed.body.report.versions[0];
+        expect(version.signature).toMatchObject({ method: 'password', meaning: 'reviewed_and_approved_for_release' });
+        expect(new Date(version.signature.at).getTime()).toBe(new Date(version.verifiedAt).getTime());
+        const printed = await agents.technician.get(`/api/v1/orders/${order.order.accession}/report`);
+        expect(printed.body.tests[0].version.signature).toMatchObject({ method: 'password' });
+
+        const rows = await AuditLog.find({ entityId: `${order.order.accession}/CBC`, action: { $in: ['report.verify', 'report.sign_failed'] } }).lean();
+        expect(rows.find((r) => r.action === 'report.verify').details.signed).toBe(true);
+        expect(rows.find((r) => r.action === 'report.sign_failed').details).toEqual({ attemptsLeft: 4 });
+        const said = JSON.stringify(rows.map((r) => [r.details, r.actor]));
+        expect(said).not.toContain(PASSWORD);
+        expect(said).not.toContain('not-the-password');
+        // A right password clears the count.
+        const again = await waiting();
+        expect((await agents.verifier.post(url(again, 'CBC', 'verify')).send({ password: 'wrong-again' })).body.attemptsLeft).toBe(4);
+    });
+
+    test('checks that refuse anyway come before the password, so they cost no attempt', async () => {
+        const order = await waiting();
+        expect((await agents.technician.post(url(order, 'CBC', 'verify')).send({ password: 'x' })).status).toBe(403);
+        expect((await agents.verifier.post(url(order, 'CBC', 'verify')).send({ rev: 999, password: 'x' })).status).toBe(409);
+        expect(await AuditLog.countDocuments({ action: 'report.sign_failed', entityId: `${order.order.accession}/CBC` })).toBe(0);
+    });
+
+    test('too many wrong passwords end the person’s sessions', async () => {
+        await ctx.auth.api.createUser({ body: { email: 'signer@lab.test', name: 'Test signer', password: PASSWORD, role: 'verifier' } });
+        const signer = await signIn(ctx.app, 'signer@lab.test');
+        const { secret } = await enrolTwoFactor(signer);
+        const order = await waiting();
+        for (let left = 4; left >= 1; left--) {
+            const res = await signer.post(url(order, 'CBC', 'verify')).send({ password: `guess-${left}` });
+            expect(res.body).toMatchObject({ code: 'wrong_password', attemptsLeft: left });
+        }
+        const last = await signer.post(url(order, 'CBC', 'verify')).send({ password: 'guess-0' });
+        expect(last.status).toBe(401);
+        expect(last.body.code).toBe('signed_out');
+        expect((await signer.get('/api/v1/reports')).status).toBe(401);
+        expect(await AuditLog.countDocuments({ action: 'auth.signed_out_after_failed_signatures' })).toBe(1);
+
+        // Signed in again, still locked until the window passes: even the right password is refused.
+        const back = await signIn(ctx.app, 'signer@lab.test', { secret });
+        expect((await back.post(url(order, 'CBC', 'verify')).send({ password: PASSWORD })).body.code).toBe('signed_out');
+        const SignatureFailure = (await import('./models/SignatureFailure.ts')).default;
+        await SignatureFailure.updateMany({}, { $set: { at: new Date(Date.now() - 16 * 60 * 1000) } });
+        const fresh = await signIn(ctx.app, 'signer@lab.test', { secret });
+        expect((await fresh.post(url(order, 'CBC', 'verify')).send({ password: PASSWORD })).status).toBe(200);
+    });
+
+    test('a lab can turn signing off; the change is audited and releases say they were not signed', async () => {
+        const settings = await agents.admin.get('/api/v1/settings');
+        expect(settings.body.signAtVerification).toBe(true);
+        expect((await agents.admin.put('/api/v1/settings').send({ signAtVerification: false })).status).toBe(200);
+        try {
+            const order = await waiting();
+            expect((await agents.verifier.get(url(order))).body.signAtVerification).toBe(false);
+            const res = await agents.verifier.post(url(order, 'CBC', 'verify')).send({});
+            expect(res.status).toBe(200);
+            expect(res.body.report.versions[0].signature).toBeUndefined();
+            const row = await AuditLog.findOne({ action: 'report.verify', entityId: `${order.order.accession}/CBC` }).lean();
+            expect(row.details.signed).toBe(false);
+        } finally {
+            await agents.admin.put('/api/v1/settings').send({ signAtVerification: true });
+        }
+        const changes = await AuditLog.find({ action: 'settings.update', 'details.signAtVerification': { $exists: true } }).sort({ seq: 1 }).lean();
+        expect(changes.map((r) => r.details.signAtVerification)).toEqual([false, true]);
+        expect((await agents.verifier.put('/api/v1/settings').send({ signAtVerification: false })).status).toBe(403);
+    });
+
+    test('settings saved before the switch existed count as signing on', async () => {
+        const Settings = (await import('./models/Settings.js')).default;
+        await Settings.updateOne({ _id: 'lab' }, { $unset: { signAtVerification: 1 } });
+        expect((await agents.admin.get('/api/v1/settings')).body.signAtVerification).toBe(true);
+        const order = await waiting();
+        expect((await agents.verifier.post(url(order, 'CBC', 'verify')).send({})).body.code).toBe('signature_required');
+    });
+});
+
 describe('access control', () => {
     let order;
     beforeAll(async () => {
@@ -57,7 +155,7 @@ describe('access control', () => {
     });
 
     test('only verifiers and admins can verify or send back', async () => {
-        expect((await agents.technician.post(url(order, 'CBC', 'verify')).send({})).status).toBe(403);
+        expect((await agents.technician.post(url(order, 'CBC', 'verify')).send({ password: PASSWORD })).status).toBe(403);
         expect((await agents.technician.post(url(order, 'CBC', 'send-back')).send({ comment: 'x' })).status).toBe(403);
         expect((await agents.anonymous.put(url(order)).send({ values: {} })).status).toBe(401);
     });
@@ -143,7 +241,7 @@ describe('review and release', () => {
         expect(row).toMatchObject({ status: 'awaiting_review', enteredByMe: false, version: 1 });
         expect(row.patient.familyName).toBe('Resultperson');
 
-        const verified = await agents.verifier.post(url(order, 'CBC', 'verify')).send({ rev: submitted.body.report.rev });
+        const verified = await agents.verifier.post(url(order, 'CBC', 'verify')).send({ rev: submitted.body.report.rev, password: PASSWORD });
         expect(verified.status).toBe(200);
         expect(verified.body.report.status).toBe('released');
         expect(verified.body.report.versions[0].verifiedBy.name).toBe('Test verifier');
@@ -152,7 +250,7 @@ describe('review and release', () => {
 
         // Nothing more can be done to it but a correction.
         expect((await save(agents.technician, order, CBC_OK)).body.code).toBe('released');
-        expect((await agents.verifier.post(url(order, 'CBC', 'verify')).send({})).status).toBe(409);
+        expect((await agents.verifier.post(url(order, 'CBC', 'verify')).send({ password: PASSWORD })).status).toBe(409);
         const cancel = await agents.technician.post(`/api/v1/orders/${order.order.accession}/cancel`).send({ reason: 'test' });
         expect(cancel.status).toBe(409);
     });
@@ -163,7 +261,7 @@ describe('review and release', () => {
         await submit(agents.technician, order, CBC_OK);
 
         // The verifier saved the draft, so they count as an editor too.
-        const own = await agents.verifier.post(url(order, 'CBC', 'verify')).send({});
+        const own = await agents.verifier.post(url(order, 'CBC', 'verify')).send({ password: PASSWORD });
         expect(own.status).toBe(403);
         expect(own.body.code).toBe('same_person');
         const queue = await agents.verifier.get('/api/v1/reports');
@@ -171,7 +269,7 @@ describe('review and release', () => {
 
         expect((await agents.admin.put('/api/v1/settings').send({ twoPersonVerification: false })).status).toBe(200);
         try {
-            expect((await agents.verifier.post(url(order, 'CBC', 'verify')).send({})).status).toBe(200);
+            expect((await agents.verifier.post(url(order, 'CBC', 'verify')).send({ password: PASSWORD })).status).toBe(200);
         } finally {
             await agents.admin.put('/api/v1/settings').send({ twoPersonVerification: true });
         }
@@ -189,14 +287,14 @@ describe('review and release', () => {
         expect(back.body.report.versions[0].reviewNotes[0]).toMatchObject({ comment: 'Check the MCV', by: { name: 'Test verifier' } });
         expect((await submit(agents.technician, order, { ...CBC_OK, MCV: '91' })).status).toBe(200);
         // Sending back doesn't make the reviewer an editor.
-        expect((await agents.verifier.post(url(order, 'CBC', 'verify')).send({})).status).toBe(200);
+        expect((await agents.verifier.post(url(order, 'CBC', 'verify')).send({ password: PASSWORD })).status).toBe(200);
     });
 
     test('verify re-checks the order and specimen', async () => {
         const order = await receivedOrder();
         await submit(agents.technician, order, CBC_OK);
         await agents.technician.post(`/api/v1/specimens/${order.specimens[0]._id}/reject`).send({ reason: 'Clotted' });
-        const res = await agents.verifier.post(url(order, 'CBC', 'verify')).send({});
+        const res = await agents.verifier.post(url(order, 'CBC', 'verify')).send({ password: PASSWORD });
         expect(res.status).toBe(409);
         expect(res.body.code).toBe('specimen_rejected');
     });
@@ -207,7 +305,7 @@ describe('review and release', () => {
         await agents.technician.post(`/api/v1/specimens/${stool._id}/reject`).send({ reason: 'Leaking container' });
         await submit(agents.technician, order, CBC_OK);
         expect(await orderStatus(order)).toBe('in_progress');
-        await agents.verifier.post(url(order, 'CBC', 'verify')).send({});
+        await agents.verifier.post(url(order, 'CBC', 'verify')).send({ password: PASSWORD });
         expect(await orderStatus(order)).toBe('completed');
     });
 });
@@ -216,7 +314,7 @@ describe('corrections', () => {
     test('a correction is a new version; the released one never changes and stays on the report until the correction is released', async () => {
         const order = await receivedOrder();
         await submit(agents.technician, order, CBC_OK);
-        await agents.verifier.post(url(order, 'CBC', 'verify')).send({});
+        await agents.verifier.post(url(order, 'CBC', 'verify')).send({ password: PASSWORD });
         const before = await Report.findOne({ accession: order.order.accession }).lean();
 
         expect((await agents.technician.post(url(order, 'CBC', 'correct')).send({})).status).toBe(400);
@@ -236,7 +334,7 @@ describe('corrections', () => {
         let printed = await agents.verifier.get(`/api/v1/orders/${order.order.accession}/report`);
         expect(printed.body.tests[0]).toMatchObject({ released: true, corrected: false, version: { n: 1 } });
 
-        await agents.verifier.post(url(order, 'CBC', 'verify')).send({});
+        await agents.verifier.post(url(order, 'CBC', 'verify')).send({ password: PASSWORD });
         printed = await agents.verifier.get(`/api/v1/orders/${order.order.accession}/report`);
         const test = printed.body.tests[0];
         expect(test).toMatchObject({ released: true, corrected: true, version: { n: 2, correctionReason: 'Wrong sample loaded' } });
@@ -251,7 +349,7 @@ describe('corrections', () => {
         const order = await receivedOrder({ panels: ['BIOCHEM'] });
         const values = { 'Alpha Glucosidase': '25', Fructose: '13', Zinc: '80' };
         expect((await agents.technician.post(url(order, 'BIOCHEM', 'submit')).send({ values })).status).toBe(200);
-        expect((await agents.verifier.post(url(order, 'BIOCHEM', 'verify')).send({})).status).toBe(200);
+        expect((await agents.verifier.post(url(order, 'BIOCHEM', 'verify')).send({ password: PASSWORD })).status).toBe(200);
 
         const panel = (await agents.admin.get('/api/v1/panels')).body.find((p) => p.code === 'BIOCHEM');
         const analytes = panel.analytes.map((a) => (a.key === 'Zinc' ? { ...a, active: false } : a));
@@ -275,7 +373,7 @@ describe('corrections', () => {
     test('a specimen whose results were released can’t be rejected any more', async () => {
         const order = await receivedOrder();
         await submit(agents.technician, order, CBC_OK);
-        await agents.verifier.post(url(order, 'CBC', 'verify')).send({});
+        await agents.verifier.post(url(order, 'CBC', 'verify')).send({ password: PASSWORD });
         const res = await agents.technician.post(`/api/v1/specimens/${order.specimens[0]._id}/reject`).send({ reason: 'Late' });
         expect(res.status).toBe(409);
         expect(res.body.code).toBe('has_results');
@@ -310,7 +408,7 @@ describe('patient report and history', () => {
     test('the review screen shows the patient’s previous result for the same test', async () => {
         const first = await receivedOrder();
         await submit(agents.technician, first, { ...CBC_OK, Hemoglobin: '12.4' });
-        await agents.verifier.post(url(first, 'CBC', 'verify')).send({});
+        await agents.verifier.post(url(first, 'CBC', 'verify')).send({ password: PASSWORD });
 
         const second = await receivedOrder({ patientId: first.patient._id });
         await submit(agents.technician, second, CBC_OK);
