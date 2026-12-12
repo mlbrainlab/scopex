@@ -90,14 +90,17 @@ export default function RetentionPage() {
         return null;
     };
 
-    const table = (counts, keys, prefix) => (
-        <dl className="detail-grid">
-            {keys.map((k) => (
-                <div key={k}>
-                    <dt>{t(`${prefix}.${k}`)}</dt>
-                    <dd className="mono">{counts?.[k] ?? 0}</dd>
-                </div>
-            ))}
+    // What was (or would be) deleted lists only what there is; what's kept lists all.
+    const table = (counts, keys, prefix, all = false) => (
+        <dl className="meta-grid">
+            {keys
+                .filter((k) => all || counts?.[k])
+                .map((k) => (
+                    <div key={k}>
+                        <dt>{t(`${prefix}.${k}`)}</dt>
+                        <dd>{counts?.[k] ?? 0}</dd>
+                    </div>
+                ))}
         </dl>
     );
 
@@ -146,7 +149,7 @@ export default function RetentionPage() {
                             <h3 className="section-title">{nothing(preview.counts) ? t('retention.nothing') : t('retention.wouldDelete')}</h3>
                             {!nothing(preview.counts) && table(preview.counts, COUNTS, 'retention.count')}
                             <h3 className="section-title">{t('retention.kept')}</h3>
-                            {table(preview.kept, KEPT, 'retention.keptCount')}
+                            {table(preview.kept, KEPT, 'retention.keptCount', true)}
                         </>
                     )}
                     {result && (
@@ -159,7 +162,7 @@ export default function RetentionPage() {
             )}
 
             {data?.runs?.length > 0 && (
-                <section className="card table-card" aria-labelledby="sec-runs">
+                <section className="card table-card" style={{ marginTop: 16 }} aria-labelledby="sec-runs">
                     <h2 id="sec-runs" className="card-title card-pad">
                         {t('retention.runs')}
                     </h2>
