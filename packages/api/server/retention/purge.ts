@@ -94,18 +94,22 @@ const ORDER_FIELDS = {
     updatedAt: 1,
 };
 
-// When an order's work ended: its last release, or its cancellation, or the
-// last rejection when every specimen was rejected. Not updatedAt: records
+// Results waiting for review, or a correction under way. A draft never
+// released doesn't count: its specimen was rejected.
+const unfinished = (r: { status?: string | null; versions?: { verifiedAt?: unknown }[] | null }) =>
+    r.status === 'awaiting_review' || (r.status === 'draft' && (r.versions ?? []).some((v) => v.verifiedAt));
+
+// When an order's work ended: its last release, cancellation or rejection,
+// or a document added or results sent again later. Not updatedAt: records
 // imported from an earlier system were updated on the import day.
 async function judge(orders: OrderLean[], cutoff: Date, kept: Kept) {
     const ids = orders.map((o) => o._id);
-    const [reports, specimens, sending] = await Promise.all([
+    const [reports, specimens, sending, files, sent] = await Promise.all([
         Report.find({ order: { $in: ids } }, { order: 1, status: 1, 'versions.verifiedAt': 1 }).lean(),
         Specimen.find({ order: { $in: ids } }, { order: 1, rejectedAt: 1 }).lean(),
-        Delivery.distinct('order', {
-            order: { $in: ids },
-            status: { $in: ['pending', 'leased'] },
-        }),
+        Delivery.distinct('order', { order: { $in: ids }, status: { $in: ['pending', 'leased'] } }),
+        Attachment.find({ order: { $in: ids } }, { order: 1, uploadedAt: 1 }).lean(),
+        Delivery.find({ order: { $in: ids } }, { order: 1, queuedAt: 1 }).lean(),
     ]);
     const busy = new Set(sending.map(String));
     const eligible: OrderLean[] = [];
@@ -114,17 +118,21 @@ async function judge(orders: OrderLean[], cutoff: Date, kept: Kept) {
             if (o.createdAt && o.createdAt < cutoff) kept.openOrders++;
             continue;
         }
-        const mine = reports.filter((r) => String(r.order) === String(o._id));
+        const of = <T extends { order?: unknown }>(list: T[]) => list.filter((x) => String(x.order) === String(o._id));
+        const mine = of(reports);
         const ended =
             latest([
                 ...mine.flatMap((r) => (r.versions ?? []).map((v) => v.verifiedAt as Date | null | undefined)),
                 o.cancelledAt,
-                ...specimens.filter((s) => String(s.order) === String(o._id)).map((s) => s.rejectedAt),
+                ...of(specimens).map((s) => s.rejectedAt),
+                ...of(files).map((f) => f.uploadedAt),
+                ...of(sent).map((d) => d.queuedAt),
             ]) ??
             o.updatedAt ??
             null;
         if (!ended || ended >= cutoff) continue;
-        if (mine.some((r) => r.status !== 'released')) {
+        // Nothing more is released on a cancelled order.
+        if (o.status !== 'cancelled' && mine.some(unfinished)) {
             kept.unfinishedResults++;
             continue;
         }
@@ -223,7 +231,15 @@ export async function purgeStep(opts: { cutoff: Date; cursor: Cursor; storage: S
             const orders = (await Order.find(afterId(cursor), ORDER_FIELDS).sort({ _id: 1 }).limit(BATCH).lean()) as OrderLean[];
             const eligible = await judge(orders, cutoff, kept);
             const going = new Set(eligible.map((o) => o.accession));
-            for (const o of eligible) await purgeOrder(o, going, cutoff, storage, counts, dryRun);
+            for (const o of eligible) {
+                // Judged again just before its deletes: work may have started
+                // on it while earlier orders of this step were being deleted.
+                if (!dryRun) {
+                    const fresh = (await Order.find({ _id: o._id }, ORDER_FIELDS).lean()) as OrderLean[];
+                    if (!(await judge(fresh, cutoff, emptyKept())).length) continue;
+                }
+                await purgeOrder(o, going, cutoff, storage, counts, dryRun);
+            }
             return { counts, kept, next: step(orders) };
         }
         case 'messages': {
@@ -234,15 +250,9 @@ export async function purgeStep(opts: { cutoff: Date; cursor: Cursor; storage: S
                 .lean();
             const ids = seen.map((m) => m._id);
             const linked = new Set((await Delivery.distinct('message', { message: { $in: ids } })).map(String));
-            const old = await messagesFreeOf(
-                {
-                    _id: { $in: ids.filter((i) => !linked.has(String(i))) },
-                    createdAt: { $lt: cutoff },
-                },
-                new Set(),
-                cutoff,
-                dryRun,
-            );
+            // Any order still in the database keeps its messages here: those of
+            // orders the purge deletes went (or, counting, were counted) with them.
+            const old = await messagesFreeOf({ _id: { $in: ids.filter((i) => !linked.has(String(i))) }, createdAt: { $lt: cutoff } }, new Set(), cutoff, false);
             counts.messages += old.length;
             const unmatched = { message: { $in: old } };
             counts.unmatched += await UnmatchedResult.countDocuments(unmatched);
@@ -284,7 +294,8 @@ export async function purgeStep(opts: { cutoff: Date; cursor: Cursor; storage: S
                     continue;
                 if (!dryRun && (await Message.exists({ batch: b._id }))) continue;
                 counts.importBatches++;
-                counts.importRows += await ImportRow.countDocuments({ batch: b._id });
+                // Rows naming an order went (or were counted) with it; these are the rest.
+                counts.importRows += await ImportRow.countDocuments({ batch: b._id, accession: { $in: [null, ''] } });
                 await deleteAttachments(
                     {
                         $or: [{ importBatch: b._id }, ...(b.attachment ? [{ _id: b.attachment }] : [])],
@@ -324,15 +335,21 @@ export async function purgeStep(opts: { cutoff: Date; cursor: Cursor; storage: S
                     })
                 ).map(String),
             );
-            await deleteAttachments({ _id: { $in: loose.filter((x) => !batchFiles.has(String(x))) } }, storage, counts, dryRun);
+            // Legacy reports link their file by id: it goes with the report (legacy phase).
+            const legacyFiles = new Set((await FormSubmission.distinct('formData.attachmentId', { 'formData.attachmentId': { $in: loose.map(String) } })).map(String));
+            await deleteAttachments({ _id: { $in: loose.filter((x) => !batchFiles.has(String(x)) && !legacyFiles.has(String(x))) } }, storage, counts, dryRun);
             return { counts, kept, next: step(seen) };
         }
         case 'legacy': {
-            const seen = await FormSubmission.find({ ...afterId(cursor) }, { _id: 1, date: 1 })
+            const seen = await FormSubmission.find({ ...afterId(cursor) }, { _id: 1, date: 1, 'formData.attachmentId': 1 })
                 .sort({ _id: 1 })
                 .limit(BATCH)
                 .lean();
-            const old = seen.filter((f) => f.date && f.date < cutoff).map((f) => f._id);
+            const oldReports = seen.filter((f) => f.date && f.date < cutoff);
+            const old = oldReports.map((f) => f._id);
+            const files = oldReports.map((f) => String((f.formData as { attachmentId?: unknown } | undefined)?.attachmentId ?? '')).filter((a) => mongoose.isValidObjectId(a));
+            // Its file, unless an order or import holds it too.
+            if (files.length) await deleteAttachments({ _id: { $in: files.map(id) }, order: { $exists: false }, importBatch: { $exists: false } }, storage, counts, dryRun);
             counts.legacyReports += old.length;
             if (!dryRun) await FormSubmission.deleteMany({ _id: { $in: old } });
             return { counts, kept, next: step(seen) };
@@ -345,10 +362,13 @@ export async function purgeStep(opts: { cutoff: Date; cursor: Cursor; storage: S
                 .lean();
             const old = seen.filter((p) => p.updatedAt && p.updatedAt < cutoff).map((p) => p._id);
             const withOrders = new Set((await staying({ patient: { $in: old } }, cutoff, dryRun)).map((o) => String(o.patient)));
-            const referenced = new Set((await ImportRow.distinct('patient', { patient: { $in: old } })).map(String));
-            const gone = old.filter((p) => !withOrders.has(String(p)) && !referenced.has(String(p)));
+            const gone = old.filter((p) => !withOrders.has(String(p)));
             counts.patients += gone.length;
-            if (!dryRun) await Patient.deleteMany({ _id: { $in: gone } });
+            if (!dryRun) {
+                // Import rows kept the patient only to match later rows of the same import.
+                await ImportRow.updateMany({ patient: { $in: gone } }, { $unset: { patient: 1 } });
+                await Patient.deleteMany({ _id: { $in: gone } });
+            }
             return { counts, kept, next: step(seen) };
         }
     }

@@ -158,7 +158,7 @@ describe('the retention setting', () => {
 });
 
 describe('a purge', () => {
-    let old, recent, open, correcting, cancelled, file, shared, oldBatch, oldBatchFile;
+    let old, recent, open, correcting, cancelled, cancelledWaiting, lateDoc, file, shared, oldBatch, oldBatchFile, legacyOld, legacyNew, previewed;
     beforeAll(async () => {
         await agents.admin.put('/api/v1/settings').send({ retentionYears: 3 });
         old = await releasedOrder(5);
@@ -190,6 +190,19 @@ describe('a purge', () => {
         expect((await agents.technician.post(`/api/v1/orders/${cancelled.accession}/cancel`).send({ reason: 'Duplicate' })).status).toBe(200);
         await M.Order.collection.updateOne({ _id: new M.Order.base.Types.ObjectId(cancelled._id) }, { $set: { cancelledAt: yearsAgo(4), updatedAt: yearsAgo(4) } });
         await age(cancelled, 4);
+
+        // Cancelled long ago with results still waiting for review: nothing more will be released.
+        const w = await agents.technician.post('/api/v1/orders').send({ patient: { familyName: 'Waitperson', dob: '1970-01-01', sex: 'F' }, panels: ['CBC'] });
+        cancelledWaiting = w.body.order;
+        for (const sp of w.body.specimens) await agents.technician.post(`/api/v1/specimens/${sp._id}/receive`);
+        expect((await agents.technician.post(rurl(cancelledWaiting.accession, 'submit')).send({ values: CBC })).status).toBe(200);
+        expect((await agents.technician.post(`/api/v1/orders/${cancelledWaiting.accession}/cancel`).send({ reason: 'Duplicate' })).status).toBe(200);
+        await age(cancelledWaiting, 4);
+        await M.Order.collection.updateOne({ _id: new M.Order.base.Types.ObjectId(cancelledWaiting._id) }, { $set: { cancelledAt: yearsAgo(4) } });
+
+        // Released long ago, but a document was added last month: kept.
+        lateDoc = await releasedOrder(5);
+        await attach(lateDoc);
 
         // Messages: one for the old order only, one shared with a recent order, one for no order (QC).
         const msg = (accessions, extra = {}) =>
@@ -242,33 +255,25 @@ describe('a purge', () => {
             rows: [1],
             status: 'imported',
             accession: old.accession,
+            // As a bulk order import keeps it.
+            patient: (await M.Order.findById(old._id).lean()).patient,
         });
         await M.ImportBatch.collection.updateOne({ _id: oldBatch._id }, { $set: { createdAt: yearsAgo(5) } });
 
-        await M.FormSubmission.create({
-            templateName: 'Old form',
-            formData: { note: 'synthetic' },
-            date: yearsAgo(10),
-        });
-        await M.FormSubmission.create({
-            templateName: 'New form',
-            formData: { note: 'synthetic' },
-            date: yearsAgo(1),
-        });
+        // Legacy reports, each linking an uploaded file (both uploaded long ago).
+        const store = createLocalStorage({ dir });
+        legacyOld = await M.Attachment.create({ driver: 'local', key: await store.put(Buffer.from('old legacy file')), filename: 'a.pdf' });
+        legacyNew = await M.Attachment.create({ driver: 'local', key: await store.put(Buffer.from('new legacy file')), filename: 'b.pdf' });
+        await M.Attachment.collection.updateMany({ _id: { $in: [legacyOld._id, legacyNew._id] } }, { $set: { uploadedAt: yearsAgo(10) } });
+        await M.FormSubmission.create({ templateName: 'Old form', formData: { note: 'synthetic', attachmentId: String(legacyOld._id) }, date: yearsAgo(10) });
+        await M.FormSubmission.create({ templateName: 'New form', formData: { note: 'synthetic', attachmentId: String(legacyNew._id) }, date: yearsAgo(1) });
     });
 
     test('a preview counts what would go and what is kept, and deletes nothing', async () => {
         const before = await M.Order.countDocuments();
         const { counts, kept } = await preview();
-        expect(counts).toMatchObject({
-            orders: 2,
-            reports: 1,
-            attachments: 2,
-            importBatches: 1,
-            legacyReports: 1,
-            patients: 2,
-        });
-        expect(counts.messages).toBeGreaterThanOrEqual(2);
+        expect(counts).toMatchObject({ orders: 3, reports: 2, attachments: 3, importBatches: 1, importRows: 1, legacyReports: 1, patients: 3, messages: 2, unmatched: 1 });
+        previewed = counts;
         expect(kept).toMatchObject({
             openOrders: 1,
             unfinishedResults: 1,
@@ -280,17 +285,11 @@ describe('a purge', () => {
 
     test('deletes what ended before the cutoff, with its files, and nothing newer', async () => {
         const result = await purge();
-        expect(result.counts).toMatchObject({
-            orders: 2,
-            reports: 1,
-            attachments: 2,
-            importBatches: 1,
-            importRows: 1,
-            legacyReports: 1,
-            patients: 2,
-        });
+        // Exactly what the preview said.
+        expect(result.counts).toEqual(previewed);
 
-        for (const o of [old, cancelled]) expect(await M.Order.findById(o._id)).toBeNull();
+        for (const o of [old, cancelled, cancelledWaiting]) expect(await M.Order.findById(o._id)).toBeNull();
+        expect(await M.Report.countDocuments({ order: cancelledWaiting._id })).toBe(0);
         expect(await M.Report.countDocuments({ order: old._id })).toBe(0);
         expect(await M.Specimen.countDocuments({ order: old._id })).toBe(0);
         expect(await M.Attachment.findById(file._id)).toBeNull();
@@ -300,7 +299,14 @@ describe('a purge', () => {
         expect(await (await agents.technician.get(`/api/v1/orders/${old.accession}`)).status).toBe(404);
 
         // Kept: the recent order, the old open one, the one being corrected, and their patients.
-        for (const o of [recent, open, correcting]) expect(await M.Order.findById(o._id)).not.toBeNull();
+        for (const o of [recent, open, correcting, lateDoc]) expect(await M.Order.findById(o._id)).not.toBeNull();
+        expect(await M.Attachment.countDocuments({ order: lateDoc._id })).toBe(1);
+        // A legacy report's file goes with it, and stays with a kept one.
+        expect(await M.Attachment.findById(legacyOld._id)).toBeNull();
+        expect(await exists(legacyOld.key)).toBe(false);
+        expect(await exists(legacyNew.key)).toBe(true);
+        // The import row no longer points at the deleted patient.
+        expect(await M.ImportRow.countDocuments({ patient: { $exists: true } })).toBe(0);
         expect((await agents.technician.get(`/api/v1/orders/${recent.accession}/report`)).body.tests[0].released).toBe(true);
         // A message naming a kept order stays; so does one with an open unmatched result.
         expect(await M.Message.findById(shared._id)).not.toBeNull();
