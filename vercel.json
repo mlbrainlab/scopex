@@ -5,6 +5,7 @@
   "outputDirectory": "build",
   "rewrites": [
     { "source": "/api/:path*", "destination": "/api" },
+    { "source": "/fhir/:path*", "destination": "/api" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

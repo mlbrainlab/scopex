@@ -32,6 +32,8 @@ import { auditRouter } from './routes/audit.js';
 import { meRouter, usersRouter } from './routes/users.js';
 import { createStorage } from './storage/index.js';
 import { demoRouter } from './demo.js';
+import { fhirRouter } from './fhir/router.ts';
+import { fhirClientsRouter } from './routes/fhirClients.ts';
 import { logger } from './logger.js';
 
 // The one Express app. server.js runs it as a server (Docker, local dev);
@@ -84,6 +86,9 @@ export function createApp({ storage = createStorage(), serveStatic = config.serv
         }
     });
 
+    // FHIR R4 for other systems: its own tokens, no session cookie.
+    app.use('/fhir/r4', fhirRouter());
+
     // The lab bridge signs its requests over the exact bytes sent, so its
     // routes read the body themselves, before the JSON parser below.
     app.use('/api/v1/bridge', bridgeApiRouter());
@@ -108,6 +113,7 @@ export function createApp({ storage = createStorage(), serveStatic = config.serv
     app.use('/api/v1/deliveries', deliveriesRouter());
     app.use('/api/v1/printers', printersRouter());
     app.use('/api/v1/print-jobs', printJobsRouter());
+    app.use('/api/v1/fhir-clients', fhirClientsRouter());
     app.use('/api/v1/audit', auditRouter());
     app.use('/api/v1/me', meRouter());
     app.use('/api/v1/users', usersRouter());

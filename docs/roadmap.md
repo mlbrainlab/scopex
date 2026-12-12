@@ -88,6 +88,13 @@ Lab bridge (Node service) ──────────────┘   push: 
   - **Version skew.** The bridge reads its instruments one by one; an instrument a bridge doesn't understand is reported as unsupported, and the rest keep running.
   - **HL7 analyzer host query (Phase 5c).** QBP^Q11 is looked up as ASTM queries are (live, else the bridge's copy), answered RSP^K11 (QAK OK or NF), then the work is sent as OML^O33 in the analyzer's codes, as IHE LAW describes. Queries and the analyzer's ORL^O34 answers are never queued as results. Analyzers that expect the work inside the response, or use QRY^Q02, need an instrument profile first.
   - **SFTP export (Phase 5d).** `ssh2` on the bridge only. The bridge makes its own Ed25519 key and shows Scopex only the public key: no SFTP password is stored anywhere. The server's host key fingerprint is required and checked before login (no trust on first use). Write to a hidden temporary name, then rename; an existing target counts as delivered. SFTP results go only to bridges that report `emr-sftp`, so an older bridge never leases what it can't send.
+- **Phase 6 standing decisions:**
+  - **SMART Backend Services only**, at `/fhir/r4`: client_credentials with a JWT signed by the client (RS384 or ES384), verified with `node:crypto`: no JWT package. Only public keys pasted by an admin; Scopex never fetches a `jwks_uri` (no outbound requests a client controls).
+  - **Opaque access tokens**, five minutes, stored as SHA-256 hashes with a TTL. No signing secret to manage; turning a client off, changing its keys or narrowing what it reads ends its tokens at once.
+  - **Apart from `/api`.** No session cookie opens `/fhir`; no FHIR token opens `/api`.
+  - **Strict search.** An unsupported parameter, modifier or repeated parameter is a 400 OperationOutcome, never ignored. Paging by a cursor on the id; no totals.
+  - **What is exposed:** released results only (the last verified version); historical records only with `exportHistorical`; patients known only from historical records hidden likewise; legacy reports never. Patients carry the MRN, name, birth date and sex only.
+  - **Audit:** one row per token and per read or search, with counts only.
 - **EMR interface (Phase 5).**
   - **Orders in (5a).** An **EMR interface** (`Endpoint`) belongs to a bridge, which listens for the EMR's ORM^O01 and OML^O21 over MLLP. As with analyzers, the EMR gets AA only after the bridge's queue write, so Scopex can never refuse a message afterwards: every message is recorded, and one that couldn't be used waits for someone (counted in the menu badge beside unmatched results), to be processed again after the cause is fixed, or set aside with a note.
     - One Scopex order per message; each test is keyed by `(interface, placer order number)` (`Order.placerKeys`, unique, built at startup), so a test sent again is never ordered twice and a later message with new tests makes a new order. A placer number already on another patient or test is never trusted, and a cancel must name the order's patient. Messages are deduplicated by the same content key as other HL7.
@@ -114,7 +121,7 @@ Lab bridge (Node service) ──────────────┘   push: 
 | 3 Imports + monorepo | 3a: workspaces and TypeScript with a `shared` package. 3b: CSV/XLSX mapping wizard for results and bulk orders, PDF attachments. 3c: HL7 file import, historical records | Done |
 | 4 Bridge + analyzers | 4a: bridge service (also a Compose service), pairing and signed requests, HL7/MLLP analyzers, simulator, instruments, message log and unmatched results. 4b: ASTM over TCP and serial, host query. 4c: ZPL label printing through outbox jobs | Done |
 | 5 EMR interface | 5a: ORM/OML orders in through the bridge. 5b: ORU^R01 out with ACK, retry and dead-letter handling; file export; resend. 5c: HL7 analyzer host query (QBP^Q11). 5d: SFTP export | Done |
-| 6 FHIR R4 | Patient, ServiceRequest, DiagnosticReport and Observation read and search; SMART backend auth | |
+| 6 FHIR R4 | 6a: SMART Backend Services auth, FHIR clients, CapabilityStatement, Patient. 6b: ServiceRequest, DiagnosticReport and Observation read and search | In progress |
 | 7 Release readiness | Backup/restore docs, monitoring hooks, load test, validation toolkit, v1.0 release | |
 
 ## Target data model

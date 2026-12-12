@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { loadSshKey, sendSftp, type SftpTarget } from './sftp.ts';
+import { loadSshKey, newEd25519Key, sendSftp, type SftpTarget } from './sftp.ts';
+import ssh2 from 'ssh2';
 import { fakeSftp } from '../fakeSftp.ts';
 
 const cleanup: (() => unknown)[] = [];
@@ -32,6 +33,14 @@ async function setup({ authorize = true } = {}) {
 }
 
 describe('the bridge’s SSH key', () => {
+    // ssh2 makes an unreadable key about once in 300: never hand one out.
+    test('every new key reads back', async () => {
+        for (let i = 0; i < 1500; i++) {
+            const made = await newEd25519Key();
+            expect(ssh2.utils.parseKey(made.private)).not.toBeInstanceOf(Error);
+        }
+    }, 30000);
+
     test('made once, private key 0600, the same on the next start', async () => {
         const dir = tempDir();
         const first = await loadSshKey(dir);
