@@ -91,6 +91,7 @@ Lab bridge (Node service) ──────────────┘   push: 
 - **Phase 7 standing decisions:**
   - **Health:** `/api/v1/health` is liveness and never touches the database; `/api/v1/health/ready` pings it with a 3 s limit and drives the Docker health check. Both say ok or not, nothing more, without signing in.
   - **Metrics** in the Prometheus text format at `/api/v1/metrics`, only with a `MONITORING_TOKEN` bearer (32+ characters) and absent without one; a session cookie never opens it. Counts, ages and admin-given names only, no new package.
+  - **Validation (7c):** requirements live in `docs/validation/requirements.json`, each traced to tests by file and name; `npm run validate` fails when a requirement has no passing test or a mapping finds no test, so the trace can't silently rot. Mappings to regulations cite only text that was checked; ISO and CAP by topic.
   - **Capacity (7b):** one server handles about 100–150 audited requests a second, limited by writing the audit chain one row at a time with durable writes ([performance](performance.md)). Audit rows are never made optional or written after the response to go faster.
   - **Backups** are the platform's tools (`mongodump --oplog`, Atlas Cloud Backup), documented with a restore drill that ends with `audit:verify --expect` against a row recorded apart from the backup. `BETTER_AUTH_SECRET` and the bridges' data folders are part of what to keep.
 - **Phase 6 standing decisions:**
@@ -160,10 +161,5 @@ Built up over Phases 2–5:
 ## Open items for later phases
 
 - **Analyzer profiles**: the community adds per-instrument profiles in [`docs/instruments/`](instruments/README.md); the simulator covers development.
-- **Validation toolkit (Phase 7)**: Scopex can't be certified on a lab's behalf, so it ships what labs need to validate their own install:
-  - the audit trail;
-  - e-signatures on verification;
-  - retention settings;
-  - a scripted test suite they can run and keep as evidence;
-  - docs mapping features to ISO 15189 and CLIA/CAP.
+- **Validation toolkit (Phase 7c)**: Scopex can't be certified on a lab's behalf; it ships [what labs need to validate their own install](validation/README.md): requirements traced to the automated tests, `npm run validate` (an evidence report with install checks and a sign-off table), a CLIA mapping checked against 42 CFR 493 and ISO 15189 / CAP mapped by topic, and an honest account of [signatures and records](validation/electronic-records.md). Not in this version: a signature step (password or code again) at verification, a statement of signature meaning, a records-retention or deletion setting, and a call log for critical results.
 - **Data residency** is each lab's choice, through where it hosts Scopex.

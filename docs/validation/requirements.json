@@ -1,0 +1,115 @@
+{
+  "about": "Scopex requirements and the automated tests that verify each. Run `npm run validate` to produce an evidence report. Each test entry names a test file and, optionally, text its full test name must contain.",
+  "requirements": [
+    { "id": "ACC-1", "area": "Access", "text": "Each role (technician, verifier, admin) can use only the functions allowed to it; signed-out requests are refused.", "tests": [
+      { "file": "packages/api/server/app.test.js", "match": "access control" },
+      { "file": "packages/api/server/lis.test.js", "match": "access control" },
+      { "file": "packages/api/server/reports.test.js", "match": "access control" },
+      { "file": "packages/web/src/App.test.jsx", "match": "technicians" },
+      { "file": "packages/web/src/App.test.jsx", "match": "signed-out visitors" } ] },
+    { "id": "ACC-2", "area": "Access", "text": "Accounts are created by admins only (no public sign-up) and only with existing roles.", "tests": [
+      { "file": "packages/api/server/app.test.js", "match": "public sign-up" },
+      { "file": "packages/api/server/app.test.js", "match": "role that does not exist" } ] },
+    { "id": "ACC-3", "area": "Access", "text": "Verifiers and admins must sign in with a password and a second factor (authenticator code or single-use backup code); devices are never remembered; only another admin can reset it.", "tests": [
+      { "file": "packages/api/server/twofactor.test.js" },
+      { "file": "packages/web/src/App.test.jsx", "match": "two-factor" },
+      { "file": "packages/web/src/App.test.jsx", "match": "backup code" } ] },
+    { "id": "ACC-4", "area": "Access", "text": "Demo mode, which publishes test accounts, is off unless turned on, and exempts only its own accounts.", "tests": [
+      { "file": "packages/api/server/app.test.js", "match": "demo mode" },
+      { "file": "packages/api/server/twofactor.test.js", "match": "demo mode" },
+      { "file": "packages/web/src/App.test.jsx", "match": "demo mode is off" } ] },
+    { "id": "AUD-1", "area": "Audit trail", "text": "Sign-ins (failed ones too), admin actions and every read and write of patient data are recorded with who, when and what.", "tests": [
+      { "file": "packages/api/server/app.test.js", "match": "audit log" } ] },
+    { "id": "AUD-2", "area": "Audit trail", "text": "The audit log is tamper-evident: changed, removed, inserted or reordered rows are detected, also against a hash recorded earlier.", "tests": [
+      { "file": "packages/api/server/audit.test.js" },
+      { "file": "packages/web/src/App.test.jsx", "match": "audit log check" } ] },
+    { "id": "AUD-3", "area": "Confidentiality", "text": "Patient details, result values, comments and secrets never reach the audit log or the application logs.", "tests": [
+      { "file": "packages/api/server/app.test.js", "match": "redacts patient data" },
+      { "file": "packages/api/server/lis.test.js", "match": "audit rows name records" },
+      { "file": "packages/api/server/reports.test.js", "match": "audit rows name the test" },
+      { "file": "packages/api/server/historical.test.js", "match": "values never reach the audit log" },
+      { "file": "packages/api/server/twofactor.test.js", "match": "never reach the audit log" },
+      { "file": "packages/api/server/fhir-lab.test.js", "match": "counts, never values" } ] },
+    { "id": "ORD-1", "area": "Orders", "text": "An order identifies the patient (creating one if needed) and gets a unique accession number and one specimen per container; a failed order leaves nothing behind.", "tests": [
+      { "file": "packages/api/server/lis.test.js", "match": "orders >" },
+      { "file": "packages/web/src/App.test.jsx", "match": "order" } ] },
+    { "id": "ORD-2", "area": "Specimens", "text": "Collection, receipt (with date and time) and rejection (with a reason) are recorded per specimen; specimens of cancelled orders can't be received; a specimen with released results can't be rejected.", "tests": [
+      { "file": "packages/api/server/lis.test.js", "match": "specimens >" },
+      { "file": "packages/api/server/reports.test.js", "match": "can’t be rejected" },
+      { "file": "packages/web/src/App.test.jsx", "match": "scanning a specimen" } ] },
+    { "id": "ORD-3", "area": "Specimens", "text": "Each container gets a barcode label (Code 128) that scans back to the specimen, printed from the browser or as ZPL; label content can't inject printer commands.", "tests": [
+      { "file": "packages/web/src/lib/code128.test.js" },
+      { "file": "packages/shared/src/zpl.test.ts" },
+      { "file": "packages/web/src/App.test.jsx", "match": "label sheet" },
+      { "file": "packages/web/src/printers.test.jsx" },
+      { "file": "packages/bridge/src/transports/printer.test.ts" } ] },
+    { "id": "CAT-1", "area": "Catalogue", "text": "Tests and their results are defined in a catalogue (units, reference ranges by sex and age, critical limits, LOINC codes); results in use can be switched off but not removed.", "tests": [
+      { "file": "packages/api/server/lis.test.js", "match": "catalogue >" },
+      { "file": "packages/api/server/catalogue/match.test.ts" } ] },
+    { "id": "RES-1", "area": "Results", "text": "Results can be entered only for a received specimen; a submission needs every required result as a valid value.", "tests": [
+      { "file": "packages/api/server/reports.test.js", "match": "result entry" },
+      { "file": "packages/web/src/results.test.jsx", "match": "refused submission" } ] },
+    { "id": "RES-2", "area": "Results", "text": "Each result is flagged low, high, critically low or high, or abnormal from the reference range for the patient's sex and age and the critical limits, bounds such as <5 included.", "tests": [
+      { "file": "packages/shared/src/flags.test.ts" },
+      { "file": "packages/api/server/reports.test.js", "match": "flag" },
+      { "file": "packages/web/src/results.test.jsx", "match": "previews flags" } ] },
+    { "id": "RES-3", "area": "Results", "text": "Two people can't overwrite each other's work: a save based on an older version is refused.", "tests": [
+      { "file": "packages/api/server/reports.test.js", "match": "stale revision" } ] },
+    { "id": "RES-4", "area": "Review and release", "text": "Results are released only when verified by a verifier or admin; with two-person verification on, not by anyone who entered them. The reviewer sees the patient's previous result and can send results back with a note.", "tests": [
+      { "file": "packages/api/server/reports.test.js", "match": "review and release" },
+      { "file": "packages/api/server/reports.test.js", "match": "previous result" },
+      { "file": "packages/web/src/results.test.jsx", "match": "verif" } ] },
+    { "id": "RES-5", "area": "Corrections", "text": "A correction is a new version that goes through review again; the released version never changes and stays on the report until the correction is released.", "tests": [
+      { "file": "packages/api/server/reports.test.js", "match": "corrections >" },
+      { "file": "packages/web/src/results.test.jsx", "match": "marks a correction" },
+      { "file": "packages/api/server/historical.test.js", "match": "corrected the normal way" } ] },
+    { "id": "RES-6", "area": "Reports", "text": "The patient report shows released results only, with the lab's name and address, units, ranges and flags, and marks corrections.", "tests": [
+      { "file": "packages/api/server/reports.test.js", "match": "patient report and history" },
+      { "file": "packages/web/src/results.test.jsx", "match": "patient report" } ] },
+    { "id": "INT-1", "area": "Analyzers", "text": "Analyzer results (HL7 v2 over MLLP, ASTM E1381/E1394 over TCP or serial) are acknowledged only once stored on the lab bridge, delivered to Scopex exactly once, matched to their order or kept as unmatched, and never matched for QC samples.", "tests": [
+      { "file": "packages/api/server/bridge.test.js" },
+      { "file": "packages/api/server/bridge-e2e.test.js" },
+      { "file": "packages/bridge/src/queue.test.ts" },
+      { "file": "packages/bridge/src/drivers/hl7.test.ts" },
+      { "file": "packages/bridge/src/drivers/astm.test.ts" },
+      { "file": "packages/bridge/src/astm/link.test.ts" },
+      { "file": "packages/shared/src/astm/records.test.ts" },
+      { "file": "packages/shared/src/hl7/mllp.test.ts" },
+      { "file": "packages/shared/src/hl7/hl7.test.ts" },
+      { "file": "packages/shared/src/hl7/ack.test.ts" },
+      { "file": "packages/shared/src/bridge/sign.test.ts" },
+      { "file": "packages/web/src/bridge.test.jsx" } ] },
+    { "id": "INT-2", "area": "EMR interfaces", "text": "Orders from EMRs (HL7 ORM/OML) are taken once per placer number; released results and corrections are sent back (ORU^R01 over MLLP, files, SFTP) and tracked until acknowledged, with failures listed to send again.", "tests": [
+      { "file": "packages/api/server/emr.test.js" },
+      { "file": "packages/api/server/deliveries.test.js" },
+      { "file": "packages/bridge/src/transports/emr.test.ts" },
+      { "file": "packages/bridge/src/transports/sftp.test.ts" },
+      { "file": "packages/bridge/src/endpoints.test.ts" },
+      { "file": "packages/shared/src/hl7/oru.test.ts" },
+      { "file": "packages/web/src/interfaces.test.jsx" },
+      { "file": "packages/web/src/results.test.jsx", "match": "sent to EMRs" } ] },
+    { "id": "INT-3", "area": "Imports", "text": "Result and order files (CSV, Excel, HL7) are mapped and previewed before import, and a file or message already imported is never imported twice.", "tests": [
+      { "file": "packages/api/server/imports.test.js" },
+      { "file": "packages/api/server/hl7import.test.js" },
+      { "file": "packages/shared/src/mapping.test.ts" },
+      { "file": "packages/shared/src/cells.test.ts" },
+      { "file": "packages/web/src/imports.test.jsx" } ] },
+    { "id": "INT-4", "area": "Imports", "text": "Records imported from an earlier system keep their original release details, are marked as imported wherever shown, and are not sent to other systems unless the lab turns that on.", "tests": [
+      { "file": "packages/api/server/historical.test.js" },
+      { "file": "packages/web/src/App.test.jsx", "match": "earlier system" } ] },
+    { "id": "INT-5", "area": "FHIR", "text": "Other systems read patients, orders and released results over FHIR R4 only with a token obtained by SMART Backend Services; drafts, unreleased corrections and (unless exported) historical records are never offered.", "tests": [
+      { "file": "packages/api/server/fhir.test.js" },
+      { "file": "packages/api/server/fhir-lab.test.js" },
+      { "file": "packages/web/src/fhir.test.jsx" } ] },
+    { "id": "DOC-1", "area": "Records", "text": "Attachments (such as referrals) are stored with a checksum and served only to signed-in users; legacy reports stay readable.", "tests": [
+      { "file": "packages/api/server/app.test.js", "match": "attachments" },
+      { "file": "packages/api/server/app.test.js", "match": "legacy submissions" },
+      { "file": "packages/api/server/storage/storage.test.js" } ] },
+    { "id": "OPS-1", "area": "Operations", "text": "Health checks and metrics report state without patient data; metrics need their own token.", "tests": [
+      { "file": "packages/api/server/monitoring.test.js" } ] },
+    { "id": "OPS-2", "area": "Operations", "text": "Dashboard counts (orders, results awaiting review, turnaround) are computed by lab day.", "tests": [
+      { "file": "packages/api/server/reports.test.js", "match": "dashboard numbers" } ] },
+    { "id": "UI-1", "area": "Interface", "text": "All interface text comes from the translation file.", "tests": [
+      { "file": "packages/web/src/i18n/i18n.test.js" } ] }
+  ]
+}

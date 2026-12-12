@@ -31,6 +31,7 @@
     "bridge:start": "node packages/bridge/dist/cli.js",
     "simulate": "node --conditions=source packages/bridge/src/simulate.ts",
     "load-test": "node scripts/load-test.mjs",
+    "validate": "node scripts/validate.mjs",
     "vercel-build": "npm run build"
   },
   "engines": {

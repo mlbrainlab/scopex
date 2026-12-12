@@ -190,7 +190,7 @@ describe('ORU^R01 result files', () => {
         await runImport(agents.technician, [oru(order, [['718-7^Hemoglobin^LN', 'NM', '12.25', 'g/dL']], { id: 'PRIVATE-1' })]);
         // Without times and hashes, which may contain any digits.
         const audit = JSON.stringify((await AuditLog.find({ entity: 'import' }).lean()).map(({ at, hash, prevHash, ...said }) => said));
-        const rows = JSON.stringify(await ImportRow.find().lean());
+        const rows = JSON.stringify((await ImportRow.find().lean()).map(({ createdAt, updatedAt, ...said }) => said));
         for (const text of [audit, rows]) {
             expect(text).not.toMatch(/12\.25|Hlseven|MSH\||PRIVATE-1/);
         }

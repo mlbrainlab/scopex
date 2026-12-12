@@ -57,7 +57,7 @@ The web app and API run in Docker (the reference install) or on Vercel. Anything
 - **[Vercel](docs/install-vercel.md)**: managed hosting with MongoDB Atlas and Vercel Blob.
 - **[Lab bridge](docs/install-bridge.md)**: for analyzers, on Linux (Docker or systemd) or Windows.
 
-Then see **[Operations](docs/operations.md)**: backups, restoring, health checks and monitoring.
+Then see **[Operations](docs/operations.md)**: backups, restoring, health checks and monitoring, and **[Validating Scopex](docs/validation/README.md)**: requirements traced to tests, an evidence report (`npm run validate`), and how Scopex maps to CLIA, ISO 15189 and CAP.
 
 ## Development
 
