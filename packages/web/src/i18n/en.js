@@ -326,6 +326,7 @@ export default {
     'flag.A': 'Abnormal',
 
     // Review
+    'sign.demoFilled': 'Demo mode: this test account’s password is filled in for you.',
     'sign.title': 'Sign and release',
     'sign.meaning': 'By signing, I confirm that I reviewed these results and approve their release.',
     'sign.as': 'Signing as {name}',

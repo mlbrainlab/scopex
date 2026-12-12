@@ -183,6 +183,24 @@ test('when the lab asks for signatures, releasing needs the verifier’s passwor
     await waitFor(() => expect(api.verifyReport).toHaveBeenLastCalledWith('261208-0001', 'CBC', 3, 'right-one'));
 });
 
+test('in demo mode, a test account’s password is filled in for signing', async () => {
+    auth.session = user('verifier');
+    api.fetchReport.mockResolvedValue(reportDetail({ report: submitted, signAtVerification: true }));
+    api.verifyReport.mockResolvedValue({});
+    const accounts = [{ email: 'verifier@lab.test', name: 'Demo Verifier', role: 'verifier', password: 'demo-pass-1234' }];
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ accounts }) })));
+    try {
+        renderAt('/review/261208-0001/CBC');
+        fireEvent.click(await screen.findByRole('button', { name: 'Verify and release' }));
+        expect(await screen.findByText(/password is filled in for you/)).toBeInTheDocument();
+        expect(screen.getByLabelText(/Your password/)).toHaveValue('demo-pass-1234');
+        fireEvent.click(screen.getByRole('button', { name: 'Sign and release' }));
+        await waitFor(() => expect(api.verifyReport).toHaveBeenLastCalledWith('261208-0001', 'CBC', 3, 'demo-pass-1234'));
+    } finally {
+        vi.unstubAllGlobals();
+    }
+});
+
 test('the patient report prints released results and marks a correction', async () => {
     api.fetchPatientReport.mockResolvedValue({
         lab: { labName: 'Example Test Lab', reportFooter: 'Synthetic footer' },

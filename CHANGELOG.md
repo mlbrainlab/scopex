@@ -7,6 +7,7 @@ All notable changes to Scopex. Versions follow [semantic versioning](https://sem
 ### Added
 
 - **Demo mode account switcher:** with `DEMO_MODE=true`, a *Demo mode* menu in the top bar switches between Demo Admin, Demo Technician and Demo Verifier in one click, without going back to the sign-in page.
+- **Signing on a demo install:** when a test account signs a release or a purge, its public password is filled in, so visitors can try signing without knowing it.
 
 ## 1.0.0 (2026-12-12)
 
