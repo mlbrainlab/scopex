@@ -38,6 +38,8 @@ const OrderSchema = new mongoose.Schema(
 // An order from another system is imported once.
 // Host query: has anything changed since the bridge's last fetch?
 OrderSchema.index({ updatedAt: -1 });
+// FHIR: ServiceRequests by the day they were placed (authored=ge…).
+OrderSchema.index({ createdAt: 1 });
 OrderSchema.index({ source: 1, externalId: 1 }, { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } });
 OrderSchema.index({ placerKeys: 1 }, { unique: true, partialFilterExpression: { placerKeys: { $type: 'string' } } });
 

@@ -188,7 +188,8 @@ describe('ORU^R01 result files', () => {
     test('raw messages never reach the audit log or the import rows; the chain holds', async () => {
         const order = await receivedOrder();
         await runImport(agents.technician, [oru(order, [['718-7^Hemoglobin^LN', 'NM', '12.25', 'g/dL']], { id: 'PRIVATE-1' })]);
-        const audit = JSON.stringify(await AuditLog.find({ entity: 'import' }).lean());
+        // Without times and hashes, which may contain any digits.
+        const audit = JSON.stringify((await AuditLog.find({ entity: 'import' }).lean()).map(({ at, hash, prevHash, ...said }) => said));
         const rows = JSON.stringify(await ImportRow.find().lean());
         for (const text of [audit, rows]) {
             expect(text).not.toMatch(/12\.25|Hlseven|MSH\||PRIVATE-1/);

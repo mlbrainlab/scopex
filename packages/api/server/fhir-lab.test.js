@@ -246,7 +246,8 @@ describe('historical records and scopes', () => {
     test('the audit log has counts, never values', async () => {
         const rows = await AuditLog.find({ action: 'fhir.search', 'details.resource': 'Observation' }).lean();
         expect(rows.length).toBeGreaterThan(0);
-        const text = JSON.stringify(rows);
+        // What each row says (times and hashes could contain any digits).
+        const text = JSON.stringify(rows.map((r) => [r.details, r.entityId, r.actor]));
         expect(text).not.toContain('718-7');
         expect(text).not.toContain('13.6');
         expect(text).not.toContain('LABF-');

@@ -73,6 +73,10 @@ A backup is only known to work once it has been restored. At least once a quarte
 - **Database:** everything since the last dump or snapshot. A nightly dump means up to a day of work to re-enter from paper or the analyzers. Atlas point-in-time restore narrows that to minutes.
 - **Analyzer and EMR messages** that Scopex took after the backup are lost with it: the bridge doesn't send a message twice. Have the analyzer or EMR send them again (most analyzers can resend results for a time range), or enter them by hand. Messages still waiting in a bridge's queue arrive as usual once Scopex is back.
 
+## Capacity
+
+One Scopex server handles about 100–150 requests a second that touch patient data, limited by the audit log; see [Performance](performance.md) and the load test to measure your own install.
+
 ## Monitoring
 
 ### Health checks

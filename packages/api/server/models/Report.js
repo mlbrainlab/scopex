@@ -69,6 +69,8 @@ const ReportSchema = new mongoose.Schema(
     { timestamps: true, versionKey: false },
 );
 ReportSchema.index({ order: 1, 'panel.code': 1 }, { unique: true });
+// FHIR: a system pulling what was released since it last asked (issued=ge…).
+ReportSchema.index({ 'versions.verifiedAt': 1 });
 
 // Defined once: tests and the dev server may import this module more than once.
 const defineReport = () => mongoose.model('Report', ReportSchema);
