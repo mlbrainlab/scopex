@@ -2556,6 +2556,7 @@ progress {
 
 /* An SSH public key: one long word, wrapped anywhere. */
 .key-text {
+    white-space: normal;
     overflow-wrap: anywhere;
     user-select: all;
 }

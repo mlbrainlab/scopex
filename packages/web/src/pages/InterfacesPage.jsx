@@ -252,7 +252,8 @@ export default function InterfacesPage() {
                                             <td data-label={t('interfaces.reason')} className="small">
                                                 {d.lastError}
                                                 {d.ackCode && <span className="mono"> ({d.ackCode})</span>}
-                                                {d.emrText && <span className="muted block">{t('interfaces.emrSaid', { text: d.emrText })}</span>}
+                                                {/* With an HL7 code, the EMR's words; without, the bridge's (an SFTP server or folder that refused). */}
+                                                {d.emrText && <span className="muted block">{t(d.ackCode ? 'interfaces.emrSaid' : 'interfaces.bridgeSaid', { text: d.emrText })}</span>}
                                             </td>
                                             {isAdmin && (
                                                 <td>
@@ -318,7 +319,7 @@ function SftpFields({ form, set, bridge }) {
                     <input id="e-out-host" className="input mono" value={form.outHost} onChange={set('outHost')} maxLength={255} required />
                 </div>
                 <div className="field">
-                    <label htmlFor="e-out-port">{t('interfaces.outPort')}</label>
+                    <label htmlFor="e-out-port">{t('interfaces.sftpPort')}</label>
                     <input id="e-out-port" className="input mono" type="number" min={1} max={65535} value={form.outPort} onChange={set('outPort')} placeholder="22" />
                 </div>
             </div>

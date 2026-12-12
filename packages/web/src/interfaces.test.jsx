@@ -208,7 +208,7 @@ describe('EMR interfaces page', () => {
         fireEvent.change(screen.getByLabelText('Send by'), { target: { value: 'sftp' } });
         expect(screen.getByText(key)).toBeInTheDocument();
         fireEvent.change(screen.getByLabelText('SFTP server address'), { target: { value: 'files.example.org' } });
-        fireEvent.change(screen.getByLabelText('EMR port'), { target: { value: '' } });
+        fireEvent.change(screen.getByLabelText('Server port'), { target: { value: '' } });
         fireEvent.change(screen.getByLabelText('User name'), { target: { value: 'lab' } });
         fireEvent.change(screen.getByLabelText('Folder'), { target: { value: '/inbox/lab' } });
         fireEvent.change(screen.getByLabelText('Server host key'), { target: { value: `SHA256:${'A'.repeat(43)}` } });
