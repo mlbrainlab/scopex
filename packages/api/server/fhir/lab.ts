@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import mongoose, { type Types } from 'mongoose';
 import type { CodeableConcept, DiagnosticReport, Observation, Quantity, Resource, ServiceRequest } from '@medplum/fhirtypes';
+import { FLAGS } from '@scopex/shared/flags';
 import Order from '../models/Order.js';
 import Report, { releasedVersion as releasedOf } from '../models/Report.js';
 import Specimen from '../models/Specimen.js';
@@ -198,7 +199,10 @@ function toObservation(r: ReportDoc, v: VersionDoc, value: ValueDoc, ctx: Contex
         ...(numeric
             ? { valueQuantity: { ...quantity(value.num)!, ...(value.comparator ? { comparator: value.comparator as Quantity['comparator'] } : {}) } }
             : { valueString: String(value.value) }),
-        ...(value.flag ? { interpretation: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation', code: value.flag }] }] } : {}),
+        // Scopex flags are v3 interpretation codes; anything else is text.
+        ...(value.flag
+            ? { interpretation: [(FLAGS as readonly string[]).includes(value.flag) ? { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation', code: value.flag }] } : { text: value.flag }] }
+            : {}),
         ...(range && (range.low != null || range.high != null || range.text)
             ? { referenceRange: [{ ...(range.low != null ? { low: quantity(range.low) } : {}), ...(range.high != null ? { high: quantity(range.high) } : {}), ...(range.text ? { text: range.text } : {}) }] }
             : {}),
