@@ -1,7 +1,7 @@
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, renameSync, statSync, unlinkSync, writeSync, type Stats } from 'node:fs';
 import path from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
-import { fingerprint } from './transports/sftp.ts';
+import { fingerprint, newEd25519Key } from './transports/sftp.ts';
 
 // A small SFTP server for tests and the simulator: files land in dir. It
 // lets in the SSH key given (else any key, with a valid signature), and
@@ -18,7 +18,7 @@ export interface FakeSftp {
 export async function fakeSftp(port: number, dir: string, { authorizedKey, host = '127.0.0.1', user, onFile }: { authorizedKey?: string; host?: string; user?: string; onFile?: (name: string) => void } = {}): Promise<FakeSftp> {
     const { Server, utils } = (await import('ssh2')).default;
     const { STATUS_CODE, flagsToString } = utils.sftp;
-    const hostKey = utils.generateKeyPairSync('ed25519').private;
+    const hostKey = (await newEd25519Key()).private;
     const hostPub = utils.parseKey(hostKey);
     if (hostPub instanceof Error) throw hostPub;
     const allowed = authorizedKey ? utils.parseKey(authorizedKey) : null;

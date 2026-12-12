@@ -24,6 +24,21 @@ export interface SshKey {
 const COMMENT = 'scopex-bridge';
 
 // The bridge's SSH key: <dir>/ssh_key (0600), made the first time.
+// A new Ed25519 key pair in OpenSSH format. ssh2's maker drops a leading
+// zero byte about once in 300 keys, giving a key it can't read back, so a
+// key is only taken once it reads back and signs.
+export async function newEd25519Key(comment?: string): Promise<{ private: string; public: string }> {
+    const { utils } = await ssh2();
+    for (;;) {
+        const made = utils.generateKeyPairSync('ed25519', comment ? { comment } : {});
+        const parsed = utils.parseKey(made.private);
+        const key = parsed instanceof Error ? null : Array.isArray(parsed) ? parsed[0] : parsed;
+        const probe = Buffer.from('scopex');
+        const sig = key?.sign(probe);
+        if (key && sig && !(sig instanceof Error) && key.verify(probe, sig) === true) return made;
+    }
+}
+
 export async function loadSshKey(dir: string): Promise<SshKey> {
     const { utils } = await ssh2();
     const file = path.join(dir, 'ssh_key');
@@ -31,7 +46,7 @@ export async function loadSshKey(dir: string): Promise<SshKey> {
     try {
         privateKey = readFileSync(file, 'utf8');
     } catch {
-        const made = utils.generateKeyPairSync('ed25519', { comment: COMMENT });
+        const made = await newEd25519Key(COMMENT);
         try {
             writeFileSync(file, made.private, { mode: 0o600, flag: 'wx' });
             chmodSync(file, 0o600);
