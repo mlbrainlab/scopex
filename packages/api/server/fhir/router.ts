@@ -1,3 +1,4 @@
+import { VERSION } from '../version.ts';
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import type { CapabilityStatement, CapabilityStatementRestResource } from '@medplum/fhirtypes';
 import { connectDb } from '../db.js';
@@ -19,7 +20,6 @@ declare module 'express-serve-static-core' {
     }
 }
 
-const VERSION = '0.1.0';
 
 const RESOURCES = {
     Patient: { read: readPatient, search: searchPatients, params: PATIENT_SEARCH },

@@ -44,5 +44,8 @@ export const config = {
     serveStatic: env.SERVE_STATIC ? env.SERVE_STATIC === 'true' : isProd && !env.VERCEL,
     // Test accounts on the sign-in screen (see server/demo.js). Off unless set.
     demo: env.DEMO_MODE === 'true',
+    // Bearer token for /api/v1/metrics; unset (or shorter than 32
+    // characters), the endpoint doesn't exist.
+    monitoringToken: (env.MONITORING_TOKEN ?? '').length >= 32 ? env.MONITORING_TOKEN : '',
     logLevel: env.LOG_LEVEL || (isProd ? 'info' : 'debug'),
 };

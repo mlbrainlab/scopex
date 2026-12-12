@@ -57,6 +57,8 @@ The web app and API run in Docker (the reference install) or on Vercel. Anything
 - **[Vercel](docs/install-vercel.md)**: managed hosting with MongoDB Atlas and Vercel Blob.
 - **[Lab bridge](docs/install-bridge.md)**: for analyzers, on Linux (Docker or systemd) or Windows.
 
+Then see **[Operations](docs/operations.md)**: backups, restoring, health checks and monitoring.
+
 ## Development
 
 Requires Node.js 22.22 or newer and a MongoDB instance (for example `docker run -d -p 27017:27017 mongo:8`).

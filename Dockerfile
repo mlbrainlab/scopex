@@ -53,5 +53,5 @@ RUN mkdir -p /data/uploads && chown -R node:node /data
 USER node
 EXPOSE 4600
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
-    CMD wget -qO- http://127.0.0.1:4600/api/v1/health >/dev/null || exit 1
+    CMD wget -qO- http://127.0.0.1:4600/api/v1/health/ready >/dev/null || exit 1
 CMD ["node", "packages/api/dist/server.js"]

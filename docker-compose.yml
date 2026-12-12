@@ -37,6 +37,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DEMO_MODE: ${DEMO_MODE:-false}
       LAB_TIMEZONE: ${LAB_TIMEZONE:-}
+      MONITORING_TOKEN: ${MONITORING_TOKEN:-}
     ports:
       - "${SCOPEX_PORT:-4600}:4600"
     volumes:

@@ -26,6 +26,7 @@ In **Project Settings → Environment Variables**, set:
 | `BETTER_AUTH_URL` | The production address, for example `https://scopex.example.org` |
 | `STORAGE_DRIVER` | `vercel-blob` |
 | `LAB_TIMEZONE` | Recommended. The lab's timezone (IANA name, for example `Africa/Cairo` or `Asia/Riyadh`). Accession numbers (`YYMMDD-NNNN`) use the date in this zone. It only sets the starting value: after that, admins change it in **Admin → Lab settings**. Without it, Vercel uses UTC. |
+| `MONITORING_TOKEN` | Optional: 32 characters or more, to turn on `/api/v1/metrics` (see [operations](operations.md#monitoring)) |
 | `DEMO_MODE` | Optional: `true` lists three test accounts on the sign-in screen (see [demo mode](#trying-it-out-demo-mode)) |
 
 Preview deployments use their own URL automatically; you don't need to set `BETTER_AUTH_URL` for them.
