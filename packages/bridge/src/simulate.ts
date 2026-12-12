@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { fakeSftp } from './fakeSftp.ts';
 import { astmOrdersIn, fakeEmr, fakePrinter, hl7Query, workOrderOf, ormMessage, labelCount, astmQuery, astmResults, astmTo, astmWhenConnected, bloodCount, oruMessage, sendTo, sendWhenConnected } from './simulator.ts';
 
 // npm run simulate -- --connect localhost:5100 --sample 261211000101
@@ -11,6 +12,7 @@ import { astmOrdersIn, fakeEmr, fakePrinter, hl7Query, workOrderOf, ormMessage, 
 // npm run simulate -- --printer 9100 --out ./printed
 // npm run simulate -- --emr --connect localhost:6661 --mrn SIM-1 --test CBC --test BIOCHEM [--cancel] [--urgent]
 // npm run simulate -- --emr --listen 6662 [--refuse]
+// npm run simulate -- --sftp 2222 --out ./sftp --key "ssh-ed25519 AAAA… scopex-bridge" [--user lab]
 //
 // Sends a synthetic blood count for each sample ID, as an analyzer would:
 // HL7 over MLLP, or ASTM with --astm. --connect: to a bridge listening for
@@ -25,6 +27,10 @@ import { astmOrdersIn, fakeEmr, fakePrinter, hl7Query, workOrderOf, ormMessage, 
 // (--placer prefix, default the MRN); --cancel cancels them instead. With
 // --listen it takes results instead (ORU^R01, from a bridge's results out):
 // it prints the order and test of each and answers AA, or AE with --refuse.
+// --sftp runs an EMR's SFTP server instead: it lets in the bridge's key
+// (from scopex-bridge ssh-key; any key without --key), prints its host key
+// for Scopex, and keeps the files in --out (default ./sftp), so /inbox is
+// <out>/inbox.
 
 const { values } = parseArgs({
     options: {
@@ -46,8 +52,24 @@ const { values } = parseArgs({
         cancel: { type: 'boolean', default: false },
         urgent: { type: 'boolean', default: false },
         refuse: { type: 'boolean', default: false },
+        sftp: { type: 'string' },
+        key: { type: 'string' },
+        user: { type: 'string' },
     },
 });
+
+if (values.sftp) {
+    const out = path.resolve(values.out === 'printed' ? 'sftp' : values.out);
+    const server = await fakeSftp(Number(values.sftp), out, {
+        host: values.host,
+        ...(values.key ? { authorizedKey: values.key } : {}),
+        ...(values.user ? { user: values.user } : {}),
+        onFile: (name) => console.log(`received ${name}`),
+    });
+    console.log(`SFTP server on port ${server.port}, files in ${out}${values.key ? '' : ' (any key is let in)'}`);
+    console.log(`Host key: ${server.hostKey}`);
+    await new Promise(() => {});
+}
 
 if (values.emr && values.listen) {
     await fakeEmr(

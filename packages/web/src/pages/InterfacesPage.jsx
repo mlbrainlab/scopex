@@ -301,13 +301,74 @@ function connectionOf(e) {
     );
 }
 
+// Where an SFTP server is, who the bridge logs in as, and which server to
+// trust; with the bridge's public key to add on the server.
+function SftpFields({ form, set, bridge }) {
+    const [copied, setCopied] = useState(false);
+    const copy = () =>
+        navigator.clipboard?.writeText(bridge.sshKey).then(
+            () => setCopied(true),
+            () => {},
+        );
+    return (
+        <>
+            <div className="field-grid">
+                <div className="field">
+                    <label htmlFor="e-out-host">{t('interfaces.sftpHost')}</label>
+                    <input id="e-out-host" className="input mono" value={form.outHost} onChange={set('outHost')} maxLength={255} required />
+                </div>
+                <div className="field">
+                    <label htmlFor="e-out-port">{t('interfaces.outPort')}</label>
+                    <input id="e-out-port" className="input mono" type="number" min={1} max={65535} value={form.outPort} onChange={set('outPort')} placeholder="22" />
+                </div>
+            </div>
+            <div className="field-grid">
+                <div className="field">
+                    <label htmlFor="e-out-user">{t('interfaces.sftpUser')}</label>
+                    <input id="e-out-user" className="input mono" value={form.outUser} onChange={set('outUser')} maxLength={64} autoComplete="off" required />
+                </div>
+                <div className="field">
+                    <label htmlFor="e-out-folder">{t('interfaces.outFolder')}</label>
+                    <input id="e-out-folder" className="input mono" value={form.outFolder} onChange={set('outFolder')} maxLength={520} placeholder="/inbox/lab" aria-describedby="e-out-folder-help" required />
+                </div>
+            </div>
+            <span id="e-out-folder-help" className="muted small">
+                {t('interfaces.sftpFolderHelp')}
+            </span>
+            <div className="field">
+                <label htmlFor="e-out-hostkey">{t('interfaces.sftpHostKey')}</label>
+                <input id="e-out-hostkey" className="input mono" value={form.outHostKey} onChange={set('outHostKey')} maxLength={60} placeholder="SHA256:…" aria-describedby="e-out-hostkey-help" autoComplete="off" required />
+                <span id="e-out-hostkey-help" className="muted small">
+                    {t('interfaces.sftpHostKeyHelp')}
+                </span>
+            </div>
+            <div className="field">
+                <span className="label-like">{t('interfaces.sftpBridgeKey')}</span>
+                {bridge?.sshKey ? (
+                    <>
+                        <code className="mono small block key-text">{bridge.sshKey}</code>
+                        <span>
+                            <button type="button" className="btn btn-ghost btn-sm" onClick={copy}>
+                                {copied ? t('interfaces.sftpCopied') : t('interfaces.sftpCopy')}
+                            </button>
+                        </span>
+                    </>
+                ) : (
+                    <span className="muted small">{t('interfaces.sftpNoKey')}</span>
+                )}
+                <span className="muted small">{t('interfaces.sftpBridgeKeyHelp')}</span>
+            </div>
+        </>
+    );
+}
+
 function resultsOutOf(e) {
     const out = e.resultsOut;
     if (!out?.enabled) return <span className="muted">{t('interfaces.resultsOff')}</span>;
     // One element: the phone layout gives each child of a cell a grid cell of its own.
     return (
         <div>
-            <span className="mono block">{out.kind === 'file' ? t('interfaces.toFolder', { folder: out.folder }) : `${out.host}:${out.port}`}</span>
+            <span className="mono block">{out.kind === 'file' ? t('interfaces.toFolder', { folder: out.folder }) : out.kind === 'sftp' ? `sftp://${out.username}@${out.host}:${out.port}${out.folder.startsWith('/') ? '' : '/~/'}${out.folder}` : `${out.host}:${out.port}`}</span>
             <span className="muted block">{out.scope === 'all' ? t('interfaces.scopeAll') : t('interfaces.scopeOrdered')}</span>
             {e.waiting > 0 && <span className="block">{t('interfaces.waitingSend', { count: e.waiting, since: formatDateTime(e.oldestWaitingAt) })}</span>}
             {e.undelivered > 0 && (
@@ -333,6 +394,8 @@ const blank = {
     outHost: '',
     outPort: '',
     outFolder: '',
+    outUser: '',
+    outHostKey: '',
     outScope: 'ordered',
     codeMap: [],
     active: true,
@@ -366,6 +429,8 @@ function EndpointDrawer({ endpoint, onClose, onSaved }) {
                       outHost: endpoint.resultsOut?.host ?? '',
                       outPort: endpoint.resultsOut?.port ? String(endpoint.resultsOut.port) : '',
                       outFolder: endpoint.resultsOut?.folder ?? '',
+                      outUser: endpoint.resultsOut?.username ?? '',
+                      outHostKey: endpoint.resultsOut?.hostKey ?? '',
                       outScope: endpoint.resultsOut?.scope ?? 'ordered',
                       codeMap: (endpoint.codeMap ?? []).map((c) => ({ ...c })),
                       active: endpoint.active,
@@ -400,6 +465,8 @@ function EndpointDrawer({ endpoint, onClose, onSaved }) {
                 host: form.outHost.trim(),
                 ...(form.outPort ? { port: Number(form.outPort) } : {}),
                 folder: form.outFolder.trim(),
+                username: form.outUser.trim(),
+                hostKey: form.outHostKey.trim(),
                 scope: form.outScope,
             },
             codeMap: form.codeMap.filter((r) => r.code.trim() || r.panel).map((r) => ({ code: r.code.trim(), panel: r.panel })),
@@ -509,6 +576,7 @@ function EndpointDrawer({ endpoint, onClose, onSaved }) {
                                 <select id="e-out-kind" className="select" value={form.outKind} onChange={set('outKind')}>
                                     <option value="mllp">{t('interfaces.outKind.mllp')}</option>
                                     <option value="file">{t('interfaces.outKind.file')}</option>
+                                    <option value="sftp">{t('interfaces.outKind.sftp')}</option>
                                 </select>
                             </div>
                             <div className="field">
@@ -522,7 +590,9 @@ function EndpointDrawer({ endpoint, onClose, onSaved }) {
                         <span id="e-out-scope-help" className="muted small">
                             {t('interfaces.outScopeHelp')}
                         </span>
-                        {form.outKind === 'mllp' ? (
+                        {form.outKind === 'sftp' ? (
+                            <SftpFields form={form} set={set} bridge={bridges.find((b) => b._id === form.bridge)} />
+                        ) : form.outKind === 'mllp' ? (
                             <div className="field-grid">
                                 <div className="field">
                                     <label htmlFor="e-out-host">{t('interfaces.outHost')}</label>

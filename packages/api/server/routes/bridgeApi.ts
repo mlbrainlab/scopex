@@ -116,6 +116,7 @@ export function bridgeApiRouter() {
                     $set: {
                         lastSeenAt: new Date(),
                         version: body.version,
+                        ...(body.sshKey ? { sshKey: body.sshKey } : {}),
                         status: {
                             features: body.features,
                             pending: body.queue.pending,
@@ -131,7 +132,7 @@ export function bridgeApiRouter() {
             // hold them until they failed.
             const jobs = body.features.includes('print') ? await leaseJobs(bridge) : [];
             // Results for EMRs, likewise, only for a bridge that sends them.
-            const deliveries = body.features.includes('emr-results') ? await leaseDeliveries(bridge) : [];
+            const deliveries = body.features.includes('emr-results') ? await leaseDeliveries(bridge, body.features) : [];
             res.json({ configVersion: config.version, serverTime: new Date().toISOString(), ...(stamp ? { ordersStamp: stamp } : {}), jobs, deliveries });
         }),
     );

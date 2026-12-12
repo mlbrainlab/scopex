@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
-import { EXPORT_FOLDER } from '@scopex/shared/bridge/contract';
+import { EXPORT_FOLDER, HOST_KEY, SFTP_FOLDER, SFTP_USER } from '@scopex/shared/bridge/contract';
 import Endpoint from '../models/Endpoint.ts';
 import Instrument from '../models/Instrument.ts';
 import Bridge from '../models/Bridge.ts';
@@ -39,11 +39,13 @@ const endpointSchema = z.object({
         .default({ enabled: false, host: '', allowFrom: [] })
         .refine((o) => !o.enabled || o.port, { message: 'Choose the port the bridge listens on', path: ['port'] }),
     // Results out: over MLLP to the EMR (the bridge connects to host:port),
-    // or as files in a folder under the bridge's export folder.
+    // as files in a folder under the bridge's export folder, or as files on
+    // the EMR's SFTP server (the bridge logs in with its own SSH key and
+    // trusts only the host key given).
     resultsOut: z
         .object({
             enabled: z.boolean().default(false),
-            kind: z.enum(['mllp', 'file']).default('mllp'),
+            kind: z.enum(['mllp', 'file', 'sftp']).default('mllp'),
             host: z
                 .string()
                 .trim()
@@ -51,12 +53,19 @@ const endpointSchema = z.object({
                 .regex(/^[A-Za-z0-9.:-]*$/, 'A host name or IP address')
                 .default(''),
             port: z.number().int().min(1).max(65535).optional(),
-            folder: z.string().trim().max(330).default(''),
+            folder: z.string().trim().max(520).default(''),
+            username: z.string().trim().max(64).default(''),
+            hostKey: z.string().trim().max(60).default(''),
             scope: z.enum(['ordered', 'all']).default('ordered'),
         })
-        .default({ enabled: false, kind: 'mllp', host: '', folder: '', scope: 'ordered' })
+        .default({ enabled: false, kind: 'mllp', host: '', folder: '', username: '', hostKey: '', scope: 'ordered' })
         .refine((o) => !o.enabled || o.kind !== 'mllp' || (o.host && o.port), { message: 'Give the EMR’s address and port', path: ['host'] })
-        .refine((o) => !o.enabled || o.kind !== 'file' || EXPORT_FOLDER.test(o.folder), { message: 'A folder name: letters, digits, dot, dash and underscore, no ".."', path: ['folder'] }),
+        .refine((o) => !o.enabled || o.kind !== 'file' || EXPORT_FOLDER.test(o.folder), { message: 'A folder name: letters, digits, dot, dash and underscore, no ".."', path: ['folder'] })
+        .refine((o) => !o.enabled || o.kind !== 'sftp' || o.host, { message: 'Give the SFTP server’s address', path: ['host'] })
+        .refine((o) => !o.enabled || o.kind !== 'sftp' || SFTP_USER.test(o.username), { message: 'The user the bridge logs in as: letters, digits, dot, dash and underscore', path: ['username'] })
+        .refine((o) => !o.enabled || o.kind !== 'sftp' || SFTP_FOLDER.test(o.folder), { message: 'A folder on the server, such as /inbox/lab: letters, digits, dot, dash and underscore, no ".."', path: ['folder'] })
+        .refine((o) => !o.enabled || o.kind !== 'sftp' || HOST_KEY.test(o.hostKey), { message: 'The server’s host key as ssh-keygen -l shows it: SHA256: then 43 characters', path: ['hostKey'] })
+        .transform((o) => (o.kind === 'sftp' ? { ...o, port: o.port ?? 22 } : o)),
     codeMap: z
         .array(z.object({ code: z.string().trim().min(1).max(80), panel: z.string().trim().toUpperCase().min(1).max(40) }))
         .max(1000)
@@ -122,7 +131,7 @@ async function withState(endpoints: Record<string, any>[]) {
             // Seen, but too old to listen for EMR orders.
             bridgeOutdated:
                 Boolean(bridge?.lastSeenAt) &&
-                [e.ordersIn?.enabled && 'emr-orders', e.resultsOut?.enabled && 'emr-results'].some((f) => f && !(bridge?.status?.features ?? []).includes(f)),
+                [e.ordersIn?.enabled && 'emr-orders', e.resultsOut?.enabled && 'emr-results', e.resultsOut?.enabled && e.resultsOut.kind === 'sftp' && 'emr-sftp'].some((f) => f && !(bridge?.status?.features ?? []).includes(f)),
             connection: connection ? { state: connection.state, detail: connection.detail, since: connection.since } : null,
             problems: problems.get(String(e._id)) ?? 0,
             undelivered: undelivered.get(String(e._id)) ?? 0,

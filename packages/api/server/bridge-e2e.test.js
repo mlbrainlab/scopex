@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
@@ -10,6 +10,8 @@ import { saveIdentity, loadIdentity } from '@scopex/bridge/config';
 import { createLog } from '@scopex/bridge/log';
 import { BridgeService } from '@scopex/bridge/service';
 import { astmOrdersIn, astmQuery, astmResults, astmTo, bloodCount, fakeEmr, fakePrinter, hl7Query, workOrderOf, labelCount, ormMessage, oruMessage, sendTo, sendWhenConnected } from '@scopex/bridge/simulator';
+import { fakeSftp } from '@scopex/bridge/fakeSftp';
+import { loadSshKey } from '@scopex/bridge/transports/sftp';
 import { startTestApp } from './test-helpers.js';
 
 // The whole path over real sockets: a simulated analyzer → the lab bridge →
@@ -351,5 +353,37 @@ describe('Scopex → bridge → EMR', () => {
         }, { timeout: 30_000 });
         expect(done.controlId).not.toBe(refused.controlId);
         expect(received.length).toBe(before + 1);
+    }, 60_000);
+
+    test('results as a file on an SFTP server: the bridge logs in with its own key, after checking the host key', async () => {
+        const key = await loadSshKey(dir);
+        // The bridge says which key is its own.
+        await until(async () => (await agents.admin.get('/api/v1/bridges')).body.find((b) => b._id === loadIdentity(dir).bridgeId)?.sshKey === key.publicKey, { timeout: 15_000 });
+        const files = mkdtempSync(path.join(tmpdir(), 'scopex-sftp-e2e-'));
+        mkdirSync(path.join(files, 'inbox'));
+        const sftp = await fakeSftp(0, files, { authorizedKey: key.publicKey, user: 'lab' });
+        try {
+            const res = await agents.admin.post('/api/v1/endpoints').send({
+                name: 'Records SFTP',
+                bridge: loadIdentity(dir).bridgeId,
+                resultsOut: { enabled: true, kind: 'sftp', host: '127.0.0.1', port: sftp.port, username: 'lab', folder: '/inbox', hostKey: sftp.hostKey, scope: 'all' },
+            });
+            expect(res.status, JSON.stringify(res.body)).toBe(201);
+            const made = await agents.technician.post('/api/v1/orders').send({ patient: { familyName: 'Filed', givenName: 'Ina', dob: '1982-03-03', sex: 'F', mrn: 'E2E-SFTP' }, panels: ['CBC'] });
+            const accession = made.body.order.accession;
+            for (const sp of (await agents.technician.get(`/api/v1/orders/${accession}`)).body.specimens) await agents.technician.post(`/api/v1/specimens/${sp._id}/receive`);
+            expect((await agents.technician.post(`/api/v1/reports/${accession}/CBC/submit`).send({ values: CBC_OK })).status).toBe(200);
+            expect((await agents.verifier.post(`/api/v1/reports/${accession}/CBC/verify`).send({})).status).toBe(200);
+            const done = await until(async () => {
+                const d = await Delivery.findOne({ accession, endpoint: res.body._id }).lean();
+                return d?.status === 'done' ? d : null;
+            }, { timeout: 30_000 });
+            expect(readdirSync(path.join(files, 'inbox'))).toEqual([`${done.controlId}.hl7`]);
+            expect(readFileSync(path.join(files, 'inbox', `${done.controlId}.hl7`), 'utf8')).toMatch(new RegExp(`OBR\\|1\\|\\|${accession}\\|`));
+            await agents.admin.put(`/api/v1/endpoints/${res.body._id}`).send({ name: 'Records SFTP', bridge: loadIdentity(dir).bridgeId, active: false, resultsOut: { enabled: false } });
+        } finally {
+            await sftp.close();
+            rmSync(files, { recursive: true, force: true });
+        }
     }, 60_000);
 });

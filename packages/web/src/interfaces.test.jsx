@@ -145,7 +145,7 @@ describe('EMR interfaces page', () => {
                 senderApp: 'CITY',
                 senderFacility: '',
                 ordersIn: { enabled: true, host: '', port: 6662, allowFrom: ['10.0.0.5', '10.0.0.6'] },
-                resultsOut: { enabled: false, kind: 'mllp', host: '', folder: '', scope: 'ordered' },
+                resultsOut: { enabled: false, kind: 'mllp', host: '', folder: '', username: '', hostKey: '', scope: 'ordered' },
                 codeMap: [{ code: 'HEM1', panel: 'CBC' }],
                 active: true,
             }),
@@ -192,8 +192,43 @@ describe('EMR interfaces page', () => {
         fireEvent.change(screen.getByLabelText('Which results'), { target: { value: 'all' } });
         fireEvent.click(screen.getByRole('button', { name: 'Save' }));
         await waitFor(() =>
-            expect(api.updateEndpoint).toHaveBeenCalledWith('e1', expect.objectContaining({ resultsOut: { enabled: true, kind: 'file', host: '10.1.2.3', port: 6672, folder: 'his/results', scope: 'all' } })),
+            expect(api.updateEndpoint).toHaveBeenCalledWith('e1', expect.objectContaining({ resultsOut: { enabled: true, kind: 'file', host: '10.1.2.3', port: 6672, folder: 'his/results', username: '', hostKey: '', scope: 'all' } })),
         );
+    });
+
+    test('admins send results to an SFTP server, with the bridge’s key to add there', async () => {
+        as('admin');
+        const key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDcmgyPV4ppwudLqjfo+6fLO+RTva+Dwsx62NxgS9mPX scopex-bridge';
+        api.fetchBridges.mockResolvedValue([{ ...bridge, sshKey: key }]);
+        api.updateEndpoint.mockResolvedValue({});
+        renderAt('/interfaces');
+        const row = (await screen.findByText('General Hospital EMR', { selector: 'strong' })).closest('tr');
+        fireEvent.click(within(row).getByRole('button', { name: 'Edit' }));
+        await screen.findByRole('option', { name: 'Ward PC' });
+        fireEvent.change(screen.getByLabelText('Send by'), { target: { value: 'sftp' } });
+        expect(screen.getByText(key)).toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText('SFTP server address'), { target: { value: 'files.example.org' } });
+        fireEvent.change(screen.getByLabelText('EMR port'), { target: { value: '' } });
+        fireEvent.change(screen.getByLabelText('User name'), { target: { value: 'lab' } });
+        fireEvent.change(screen.getByLabelText('Folder'), { target: { value: '/inbox/lab' } });
+        fireEvent.change(screen.getByLabelText('Server host key'), { target: { value: `SHA256:${'A'.repeat(43)}` } });
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() =>
+            expect(api.updateEndpoint).toHaveBeenCalledWith(
+                'e1',
+                expect.objectContaining({ resultsOut: { enabled: true, kind: 'sftp', host: 'files.example.org', folder: '/inbox/lab', username: 'lab', hostKey: `SHA256:${'A'.repeat(43)}`, scope: 'ordered' } }),
+            ),
+        );
+    });
+
+    test('a bridge that hasn’t sent its SSH key yet says how to get it', async () => {
+        as('admin');
+        renderAt('/interfaces');
+        const row = (await screen.findByText('General Hospital EMR', { selector: 'strong' })).closest('tr');
+        fireEvent.click(within(row).getByRole('button', { name: 'Edit' }));
+        await screen.findByRole('option', { name: 'Ward PC' });
+        fireEvent.change(screen.getByLabelText('Send by'), { target: { value: 'sftp' } });
+        expect(screen.getByText(/hasn’t sent its key yet/)).toBeInTheDocument();
     });
 
     test('admins process a waiting message again', async () => {

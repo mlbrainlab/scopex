@@ -6,6 +6,7 @@ import { ApiClient, ApiError } from './client.ts';
 import { addressProblem, dataDir, ensureDir, loadIdentity, saveIdentity, settings } from './config.ts';
 import { createLog } from './log.ts';
 import { Queue } from './queue.ts';
+import { loadSshKey } from './transports/sftp.ts';
 import { BridgeService } from './service.ts';
 import { VERSION } from './version.ts';
 import path from 'node:path';
@@ -13,6 +14,7 @@ import path from 'node:path';
 // scopex-bridge pair --url https://lab.example.org --code XXXX-XXXX-XXXX
 // scopex-bridge run
 // scopex-bridge status
+// scopex-bridge ssh-key
 
 const USAGE = `Scopex lab bridge ${VERSION}
 
@@ -25,6 +27,9 @@ const USAGE = `Scopex lab bridge ${VERSION}
       Run the bridge: connect to the instruments, deliver their messages.
   status
       Show which Scopex this bridge is paired with and how many messages wait.
+  ssh-key
+      Show this bridge's SSH public key, for an EMR's SFTP server to let it
+      in (the line for authorized_keys). Made the first time it is needed.
 `;
 
 async function pair(args: string[]) {
@@ -87,6 +92,10 @@ try {
     if (command === 'pair') await pair(rest);
     else if (command === 'run') await run();
     else if (command === 'status') status();
+    else if (command === 'ssh-key') {
+        ensureDir(dataDir());
+        console.log((await loadSshKey(dataDir())).publicKey);
+    }
     else console.log(USAGE);
 } catch (err) {
     console.error(err instanceof ApiError ? `Scopex refused: ${err.message}` : (err as Error).message);

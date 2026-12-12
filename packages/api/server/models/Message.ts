@@ -24,7 +24,7 @@ export const MESSAGE_STATUSES = ['imported', 'received', ...MESSAGE_OUTCOMES, 'r
 const MessageSchema = new mongoose.Schema(
     {
         direction: { type: String, enum: ['in', 'out'], required: true },
-        channel: { type: String, enum: ['file', 'mllp', 'instrument'], required: true },
+        channel: { type: String, enum: ['file', 'mllp', 'instrument', 'sftp'], required: true },
         protocol: { type: String, enum: ['hl7', 'astm'], default: 'hl7' },
         sender: { type: String, default: '' },
         controlId: { type: String, default: '' },

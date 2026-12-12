@@ -31,7 +31,7 @@ const listQuery = z.object({
     // Messages that still wait for someone: EMR orders in error or partial.
     open: z.enum(['true']).optional(),
     status: z.enum(MESSAGE_STATUSES).optional(),
-    channel: z.enum(['file', 'instrument', 'mllp']).optional(),
+    channel: z.enum(['file', 'instrument', 'mllp', 'sftp']).optional(),
     day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     q: z.string().trim().max(60).optional(),
     before: z.string().refine((id) => mongoose.isValidObjectId(id)).optional(),

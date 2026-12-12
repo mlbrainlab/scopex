@@ -160,7 +160,7 @@ async function build(d: NonNullable<Awaited<ReturnType<typeof loadDelivery>>>, e
     });
     const message = await Message.create({
         direction: 'out',
-        channel: endpoint.resultsOut?.kind === 'file' ? 'file' : 'mllp',
+        channel: endpoint.resultsOut?.kind ?? 'mllp',
         protocol: 'hl7',
         endpoint: endpoint._id,
         bridge: d.bridge,
@@ -207,7 +207,12 @@ async function payload(d: NonNullable<Awaited<ReturnType<typeof loadDelivery>>>,
         await fail(d, 'not_released', 'failed', bridgeActor(bridge));
         return null;
     }
-    const target = out.kind === 'file' ? { kind: 'file' as const, folder: out.folder ?? '' } : { kind: 'mllp' as const, host: out.host ?? '', port: Number(out.port) };
+    const target =
+        out.kind === 'file'
+            ? { kind: 'file' as const, folder: out.folder ?? '' }
+            : out.kind === 'sftp'
+              ? { kind: 'sftp' as const, host: out.host ?? '', port: Number(out.port ?? 22), username: out.username ?? '', folder: out.folder ?? '', hostKey: out.hostKey ?? '' }
+              : { kind: 'mllp' as const, host: out.host ?? '', port: Number(out.port) };
     return { id: String(d._id), kind: 'send_hl7', target, controlId: built.controlId, hl7: built.raw };
 }
 
@@ -215,19 +220,23 @@ async function payload(d: NonNullable<Awaited<ReturnType<typeof loadDelivery>>>,
 // pending, then new ones are leased, oldest first. Those still leased are
 // sent again, as with print jobs; the bridge recognises ones it already
 // sent. Attempts are counted from the bridge's answers, not from leases: a
-// bridge working through a backlog for a slow EMR uses up nothing.
-export async function leaseDeliveries(bridge: Bridge, now = new Date()): Promise<DeliveryPayload[]> {
+// bridge working through a backlog for a slow EMR uses up nothing. A
+// bridge too old for SFTP gets none for SFTP servers: they wait for it to
+// be updated (the interfaces page says so).
+export async function leaseDeliveries(bridge: Bridge, features: string[] = ['emr-sftp'], now = new Date()): Promise<DeliveryPayload[]> {
+    const sftp = features.includes('emr-sftp') ? [] : await Endpoint.distinct('_id', { 'resultsOut.kind': 'sftp' });
+    const mine = { bridge: bridge._id, endpoint: { $nin: sftp as Types.ObjectId[] } };
     await Delivery.updateMany({ bridge: bridge._id, status: 'leased', leaseUntil: { $lt: now } }, { $set: { status: 'pending' }, $unset: { leaseUntil: 1 } });
-    const held = await Delivery.countDocuments({ bridge: bridge._id, status: 'leased' });
+    const held = await Delivery.countDocuments({ ...mine, status: 'leased' });
     for (let i = held; i < deliveryTimings.perPoll; i++) {
         const claimed = await Delivery.findOneAndUpdate(
-            { bridge: bridge._id, status: 'pending', $or: [{ notBefore: { $exists: false } }, { notBefore: { $lte: now } }] },
+            { ...mine, status: 'pending', $or: [{ notBefore: { $exists: false } }, { notBefore: { $lte: now } }] },
             { $set: { status: 'leased', leaseUntil: new Date(now.getTime() + deliveryTimings.leaseMs) } },
             { sort: { queuedAt: 1 }, returnDocument: 'after' },
         ).lean();
         if (!claimed) break;
     }
-    const leased = await Delivery.find({ bridge: bridge._id, status: 'leased' }).sort({ queuedAt: 1 }).lean();
+    const leased = await Delivery.find({ ...mine, status: 'leased' }).sort({ queuedAt: 1 }).lean();
     const out: DeliveryPayload[] = [];
     for (const d of leased) {
         const p = await payload(d, bridge);

@@ -327,4 +327,46 @@ describe('results out', () => {
         expect(await Delivery.findById(moved.id).lean()).toMatchObject({ status: 'failed', reason: 'turned_off' });
         expect(await verifyAuditLog()).toMatchObject({ ok: true });
     });
+
+    test('SFTP: checked when saved; the bridge’s key is shown; an older bridge gets none but still gets the rest', async () => {
+        const sftpBridge = await pairBridge('SFTP PC');
+        const sshKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDcmgyPV4ppwudLqjfo+6fLO+RTva+Dwsx62NxgS9mPX scopex-bridge';
+        const hostKey = 'SHA256:' + 'A'.repeat(43);
+        const sftp = { enabled: true, kind: 'sftp', host: 'files.example.org', username: 'lab', folder: '/inbox/lab', hostKey, scope: 'all' };
+        const make = (resultsOut, name = 'Records SFTP') => agents.admin.post('/api/v1/endpoints').send({ name, bridge: sftpBridge.id, resultsOut });
+        for (const bad of [{ hostKey: '' }, { hostKey: 'ab:cd' }, { folder: '/inbox/../etc' }, { username: 'lab; rm' }, { host: '' }]) {
+            expect((await make({ ...sftp, ...bad })).status, JSON.stringify(bad)).toBe(400);
+        }
+        const created = await make(sftp);
+        expect(created.status, JSON.stringify(created.body)).toBe(201);
+        expect(created.body.resultsOut).toMatchObject({ kind: 'sftp', port: 22, username: 'lab', folder: '/inbox/lab', hostKey });
+        const mllp = await make({ enabled: true, kind: 'mllp', host: '10.9.9.9', port: 6690, scope: 'all' }, 'Records MLLP');
+        expect(mllp.status).toBe(201);
+
+        // A bridge from before SFTP: it reports no key and no emr-sftp.
+        const oldPoll = await poll(sftpBridge);
+        expect(oldPoll.status).toBe(200);
+        const list = (await agents.admin.get('/api/v1/endpoints')).body;
+        expect(list.find((e) => e._id === created.body._id).bridgeOutdated).toBe(true);
+        expect(list.find((e) => e._id === mllp.body._id).bridgeOutdated).toBe(false);
+
+        const made = await agents.technician.post('/api/v1/orders').send({ patient: { familyName: 'Filed', givenName: 'Sam', dob: '1981-02-02', sex: 'F', mrn: 'SFTP-1' }, panels: ['CBC'] });
+        await release(made.body.order.accession);
+        expect(await Delivery.countDocuments({ accession: made.body.order.accession })).toBe(2);
+        const oldGot = (await poll(sftpBridge)).body.deliveries;
+        expect(oldGot.map((d) => d.target.kind)).toEqual(['mllp']);
+        await ack(oldGot[0], { outcome: 'accepted', ackCode: 'AA' }, sftpBridge);
+        // The SFTP one waits, not leased.
+        expect(await Delivery.findOne({ endpoint: created.body._id }).lean()).toMatchObject({ status: 'pending' });
+
+        const newPoll = await signed(sftpBridge, 'POST', '/api/v1/bridge/poll', { version: 'test', features: ['print', 'emr-orders', 'emr-results', 'emr-sftp'], sshKey, queue: { pending: 0, oldestPendingAt: null }, instruments: [] });
+        expect(newPoll.status).toBe(200);
+        expect(newPoll.body.deliveries.map((d) => d.target)).toEqual([{ kind: 'sftp', host: 'files.example.org', port: 22, username: 'lab', folder: '/inbox/lab', hostKey }]);
+        expect(await Message.findOne({ controlId: newPoll.body.deliveries[0].controlId }).lean()).toMatchObject({ channel: 'sftp', direction: 'out' });
+        const bridges = (await agents.admin.get('/api/v1/bridges')).body;
+        expect(bridges.find((b) => b._id === sftpBridge.id).sshKey).toBe(sshKey);
+        // A key that isn't one is refused.
+        expect((await signed(sftpBridge, 'POST', '/api/v1/bridge/poll', { version: 'test', features: [], sshKey: 'ssh-rsa nope', queue: { pending: 0, oldestPendingAt: null }, instruments: [] })).status).toBe(400);
+        expect((await agents.admin.get('/api/v1/endpoints')).body.find((e) => e._id === created.body._id).bridgeOutdated).toBe(false);
+    });
 });
