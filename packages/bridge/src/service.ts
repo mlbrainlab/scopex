@@ -1,7 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { BRIDGE_FEATURES, bridgeConfig, delivery as deliverySchema, MAX_PUSH, MAX_PUSH_BYTES, printJob, type BridgeConfig, type Delivery, type CachedOrder, type InstrumentConfig, type PollResponse, type PrintJob, type PushedMessage } from '@scopex/shared/bridge/contract';
+import { BRIDGE_FEATURES, SSH_PUBLIC_KEY, bridgeConfig, delivery as deliverySchema, MAX_PUSH, MAX_PUSH_BYTES, printJob, type BridgeConfig, type Delivery, type CachedOrder, type InstrumentConfig, type PollResponse, type PrintJob, type PushedMessage } from '@scopex/shared/bridge/contract';
 import { printError, sendRaw } from './transports/printer.ts';
 import { sendMllp, writeExport, type SendOutcome } from './transports/emr.ts';
 import { loadSshKey, sendSftp, type SshKey } from './transports/sftp.ts';
@@ -90,6 +90,9 @@ export class BridgeService {
         this.running = true;
         try {
             this.sshKey = await loadSshKey(this.dir);
+            // Scopex takes only an Ed25519 key: one put here by hand that
+            // isn't still works for SFTP, but isn't shown in Scopex.
+            if (!SSH_PUBLIC_KEY.test(this.sshKey.publicKey)) this.log.warn('the SSH key isn’t Ed25519; Scopex won’t show it (scopex-bridge ssh-key prints it)');
         } catch (err) {
             this.log.error({ err: errorText(err) }, 'could not load the SSH key; results can’t go to SFTP servers');
         }
@@ -125,7 +128,7 @@ export class BridgeService {
 
     // Every heartbeat's answer may hold jobs.
     private async heartbeat(): Promise<PollResponse> {
-        const res = await this.client.poll({ version: VERSION, features: [...BRIDGE_FEATURES], queue: this.queue.stats(), instruments: [...this.instruments.states(), ...this.endpoints.states()], ...(this.sshKey ? { sshKey: this.sshKey.publicKey } : {}) });
+        const res = await this.client.poll({ version: VERSION, features: [...BRIDGE_FEATURES], queue: this.queue.stats(), instruments: [...this.instruments.states(), ...this.endpoints.states()], ...(this.sshKey && SSH_PUBLIC_KEY.test(this.sshKey.publicKey) ? { sshKey: this.sshKey.publicKey } : {}) });
         this.takeJobs(res.jobs);
         this.takeDeliveries(res.deliveries);
         return res;
