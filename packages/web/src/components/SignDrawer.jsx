@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { t } from '../i18n';
 import { authClient } from '../lib/auth';
+import { fetchDemoAccounts } from '../lib/api';
 import Drawer from './Drawer';
 
 // Signs an action (a release by default): says what signing means and who is
@@ -11,10 +12,26 @@ export default function SignDrawer({ open, onClose, onSign, subtitle, title = t(
     const [password, setPassword] = useState('');
     const [error, setError] = useState(null);
     const [busy, setBusy] = useState(false);
+    // A demo-mode test account: its password is public, so it is filled in.
+    const [demo, setDemo] = useState(false);
+    const email = session?.user?.email;
     useEffect(() => {
         setPassword('');
         setError(null);
-    }, [open]);
+        setDemo(false);
+        if (!open || !email) return undefined;
+        let live = true;
+        fetchDemoAccounts().then((accounts) => {
+            const mine = accounts.find((a) => a.email === email);
+            if (live && mine) {
+                setPassword(mine.password);
+                setDemo(true);
+            }
+        });
+        return () => {
+            live = false;
+        };
+    }, [open, email]);
 
     const submit = async (e) => {
         e.preventDefault();
@@ -54,6 +71,7 @@ export default function SignDrawer({ open, onClose, onSign, subtitle, title = t(
                         {error}
                     </div>
                 )}
+                {demo && <div className="banner banner-info">{t('sign.demoFilled')}</div>}
                 <div className="field">
                     <label htmlFor="sign-password">
                         {t('sign.password')} <span className="req">*</span>

@@ -4,22 +4,8 @@ import { authClient, roleLabel } from '../lib/auth';
 import { initials } from '../lib/format';
 import { fetchUnmatchedCount } from '../lib/api';
 import { t } from '../i18n';
-
-// Closes a popup menu on Escape or a click outside it.
-function useDismiss(open, setOpen, ref) {
-    useEffect(() => {
-        if (!open) return undefined;
-        const close = (e) => {
-            if (e.type === 'keydown' ? e.key === 'Escape' : !ref.current?.contains(e.target)) setOpen(false);
-        };
-        document.addEventListener('mousedown', close);
-        document.addEventListener('keydown', close);
-        return () => {
-            document.removeEventListener('mousedown', close);
-            document.removeEventListener('keydown', close);
-        };
-    }, [open, setOpen, ref]);
-}
+import { useDismiss } from '../lib/useDismiss';
+import DemoSwitcher from './DemoSwitcher';
 
 export default function Layout() {
     const { data: session } = authClient.useSession();
@@ -78,10 +64,12 @@ export default function Layout() {
                         </NavLink>
                         {isAdmin && <AdminMenu active={location.pathname.startsWith('/admin/')} />}
                     </nav>
+                    {session && <DemoSwitcher user={session.user} />}
                     {session && <UserMenu user={session.user} />}
                 </div>
             </header>
-            <main className="page">
+            {/* Remounted when the person changes (switching demo accounts), so pages load afresh. */}
+            <main className="page" key={session?.user.id}>
                 <Outlet />
             </main>
             <footer className="site-footer">

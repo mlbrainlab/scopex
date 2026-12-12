@@ -326,6 +326,7 @@ export default {
     'flag.A': 'Abnormal',
 
     // Review
+    'sign.demoFilled': 'Demo mode: this test account’s password is filled in for you.',
     'sign.title': 'Sign and release',
     'sign.meaning': 'By signing, I confirm that I reviewed these results and approve their release.',
     'sign.as': 'Signing as {name}',
@@ -424,6 +425,10 @@ export default {
     'login.help': 'Accounts are created by your lab’s Scopex administrator.',
     'login.wrong': 'Email or password is incorrect.',
     'login.tooMany': 'Too many attempts. Wait a minute and try again.',
+    'demo.mode': 'Demo mode',
+    'demo.switchTitle': 'Switch test account',
+    'demo.switchHelp': 'Demo mode: test data only. Anyone can use these accounts.',
+    'demo.current': 'Signed in now',
     'login.demoTitle': 'Test accounts',
     'login.demoSignIn': 'Sign in as {name}',
     'login.demoOr': 'or sign in with email',
