@@ -285,7 +285,9 @@ describe('analyzer results', () => {
         // One audit row for the request, with counts and no values.
         const row = await AuditLog.findOne({ action: 'instrument.results_received', entityId: bridge.id }).sort({ seq: -1 }).lean();
         expect(row.details).toMatchObject({ messages: 1, matched: 6, results: 6 });
-        expect(JSON.stringify(row)).not.toContain('13.4');
+        // Without the time and hashes, which may contain any digits.
+        const { at, hash, prevHash, ...said } = row;
+        expect(JSON.stringify(said)).not.toContain('13.4');
     });
 
     test('“straight to review”: complete, final results go to the verifiers, who can verify them', async () => {
