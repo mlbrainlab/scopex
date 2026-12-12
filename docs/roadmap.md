@@ -91,6 +91,7 @@ Lab bridge (Node service) ──────────────┘   push: 
 - **Phase 7 standing decisions:**
   - **Health:** `/api/v1/health` is liveness and never touches the database; `/api/v1/health/ready` pings it with a 3 s limit and drives the Docker health check. Both say ok or not, nothing more, without signing in.
   - **Metrics** in the Prometheus text format at `/api/v1/metrics`, only with a `MONITORING_TOKEN` bearer (32+ characters) and absent without one; a session cookie never opens it. Counts, ages and admin-given names only, no new package.
+  - **Capacity (7b):** one server handles about 100–150 audited requests a second, limited by writing the audit chain one row at a time with durable writes ([performance](performance.md)). Audit rows are never made optional or written after the response to go faster.
   - **Backups** are the platform's tools (`mongodump --oplog`, Atlas Cloud Backup), documented with a restore drill that ends with `audit:verify --expect` against a row recorded apart from the backup. `BETTER_AUTH_SECRET` and the bridges' data folders are part of what to keep.
 - **Phase 6 standing decisions:**
   - **SMART Backend Services only**, at `/fhir/r4`: client_credentials with a JWT signed by the client (RS384 or ES384), verified with `node:crypto`: no JWT package. Only public keys pasted by an admin; Scopex never fetches a `jwks_uri` (no outbound requests a client controls).
@@ -128,7 +129,7 @@ Lab bridge (Node service) ──────────────┘   push: 
 | 4 Bridge + analyzers | 4a: bridge service (also a Compose service), pairing and signed requests, HL7/MLLP analyzers, simulator, instruments, message log and unmatched results. 4b: ASTM over TCP and serial, host query. 4c: ZPL label printing through outbox jobs | Done |
 | 5 EMR interface | 5a: ORM/OML orders in through the bridge. 5b: ORU^R01 out with ACK, retry and dead-letter handling; file export; resend. 5c: HL7 analyzer host query (QBP^Q11). 5d: SFTP export | Done |
 | 6 FHIR R4 | 6a: SMART Backend Services auth, FHIR clients, CapabilityStatement, Patient. 6b: ServiceRequest, DiagnosticReport and Observation read and search | Done |
-| 7 Release readiness | 7a: backup/restore guide and drill, readiness check, metrics. 7b: load test. 7c: validation toolkit, v1.0 release | In progress |
+| 7 Release readiness | 7a: backup/restore guide and drill, readiness check, metrics. 7b: load test and capacity. 7c: validation toolkit, v1.0 release | In progress |
 
 ## Target data model
 
