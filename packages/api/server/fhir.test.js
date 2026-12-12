@@ -56,7 +56,8 @@ describe('discovery', () => {
         const meta = await request(app).get('/fhir/r4/metadata');
         expect(meta.status).toBe(200);
         expect(meta.headers['content-type']).toMatch(/^application\/fhir\+json/);
-        expect(meta.body).toMatchObject({ resourceType: 'CapabilityStatement', fhirVersion: '4.0.1', rest: [{ mode: 'server', resource: [{ type: 'Patient' }] }] });
+        expect(meta.body).toMatchObject({ resourceType: 'CapabilityStatement', fhirVersion: '4.0.1', rest: [{ mode: 'server' }] });
+        expect(meta.body.rest[0].resource[0].type).toBe('Patient');
         const smart = await request(app).get('/fhir/r4/.well-known/smart-configuration');
         expect(smart.body).toMatchObject({ grant_types_supported: ['client_credentials'], token_endpoint_auth_signing_alg_values_supported: ['RS384', 'ES384'] });
         tokenUrl = smart.body.token_endpoint;
@@ -76,13 +77,14 @@ describe('FHIR clients', () => {
             const res = await agents.admin.post('/api/v1/fhir-clients').send({ name: 'Bad', jwks: bad, resources: ['Patient'] });
             expect(res.status, bad.slice(0, 40)).toBe(400);
         }
-        expect((await agents.admin.post('/api/v1/fhir-clients').send({ name: 'Bad', jwks, resources: ['Observation'] })).status).toBe(400);
+        expect((await agents.admin.post('/api/v1/fhir-clients').send({ name: 'Bad', jwks, resources: ['Encounter'] })).status).toBe(400);
         const res = await agents.admin.post('/api/v1/fhir-clients').send({ name: 'Ward EMR', jwks, resources: ['Patient'] });
         expect(res.status, JSON.stringify(res.body)).toBe(201);
         expect(res.body.clientId).toMatch(/^scopex-[0-9a-f]{24}$/);
         client = res.body;
         const list = await agents.admin.get('/api/v1/fhir-clients');
-        expect(list.body).toMatchObject({ tokenUrl, resources: ['Patient'], clients: [{ name: 'Ward EMR', active: true }] });
+        expect(list.body.resources).toEqual(['Patient', 'ServiceRequest', 'DiagnosticReport', 'Observation']);
+        expect(list.body).toMatchObject({ tokenUrl, clients: [{ name: 'Ward EMR', active: true }] });
     });
 });
 

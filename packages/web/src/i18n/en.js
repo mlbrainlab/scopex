@@ -954,7 +954,7 @@ export default {
     'interfaces.resentAll': { one: '{count} queued to send again.', other: '{count} queued to send again.' },
     'interfaces.enableResultsOut': 'Send released results to this EMR',
     'fhir.title': 'FHIR clients',
-    'fhir.lede': 'Other systems, such as an EMR or a data warehouse, that read Scopex over FHIR R4: patients and, later, orders and released results. Each proves who it is with its own key (SMART Backend Services); no password or secret is kept in Scopex.',
+    'fhir.lede': 'Other systems, such as an EMR or a data warehouse, that read Scopex over FHIR R4: patients, ordered tests and released results. Each proves who it is with its own key (SMART Backend Services); no password or secret is kept in Scopex.',
     'fhir.add': 'Add FHIR client',
     'fhir.editTitle': 'Edit {name}',
     'fhir.base': 'FHIR base address',

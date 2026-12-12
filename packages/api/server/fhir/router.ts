@@ -6,6 +6,7 @@ import { logger } from '../logger.js';
 import { fhirBase, FhirError, outcome, readSearch, searchset, send, tokenUrl } from './common.ts';
 import { FHIR_RESOURCES, grantScopes, issueToken, OAuthError, TOKEN_SECONDS, tokenOwner, verifyAssertion } from './smart.ts';
 import { PATIENT_SEARCH, readPatient, searchPatients } from './patient.ts';
+import { DIAGNOSTIC_REPORT_SEARCH, OBSERVATION_SEARCH, readDiagnosticReport, readObservation, readServiceRequest, searchDiagnosticReports, searchObservations, searchServiceRequests, SERVICE_REQUEST_SEARCH } from './lab.ts';
 
 // FHIR R4 at /fhir/r4: read and search, for systems that authenticate with
 // SMART Backend Services. Apart from /api: no session cookie opens it, and
@@ -22,7 +23,23 @@ const VERSION = '0.1.0';
 
 const RESOURCES = {
     Patient: { read: readPatient, search: searchPatients, params: PATIENT_SEARCH },
+    ServiceRequest: { read: readServiceRequest, search: searchServiceRequests, params: SERVICE_REQUEST_SEARCH },
+    DiagnosticReport: { read: readDiagnosticReport, search: searchDiagnosticReports, params: DIAGNOSTIC_REPORT_SEARCH },
+    Observation: { read: readObservation, search: searchObservations, params: OBSERVATION_SEARCH },
 } as const;
+
+const PARAM_TYPES: Record<string, 'date' | 'string' | 'reference' | 'token'> = {
+    birthdate: 'date',
+    authored: 'date',
+    issued: 'date',
+    date: 'date',
+    family: 'string',
+    given: 'string',
+    name: 'string',
+    patient: 'reference',
+    subject: 'reference',
+    'based-on': 'reference',
+};
 
 export function capabilityStatement(): CapabilityStatement {
     return {
@@ -45,7 +62,7 @@ export function capabilityStatement(): CapabilityStatement {
                 resource: Object.entries(RESOURCES).map(([type, r]) => ({
                     type: type as CapabilityStatementRestResource['type'],
                     interaction: [{ code: 'read' as const }, { code: 'search-type' as const }],
-                    searchParam: r.params.map((name) => ({ name, type: name === 'birthdate' ? ('date' as const) : name === 'family' || name === 'given' || name === 'name' ? ('string' as const) : ('token' as const) })),
+                    searchParam: r.params.map((name) => ({ name, type: PARAM_TYPES[name] ?? ('token' as const) })),
                 })),
             },
         ],

@@ -6,7 +6,7 @@ Scopex offers its data over FHIR R4 to other systems, such as an EMR or a data w
 https://<your Scopex address>/fhir/r4
 ```
 
-It is read-only: read and search. Phase 6a offers **Patient**; ServiceRequest, DiagnosticReport and Observation follow in 6b. Only JSON (`application/fhir+json`).
+It is read-only: read and search of **Patient**, **ServiceRequest** (ordered tests), **DiagnosticReport** and **Observation** (released results). Only JSON (`application/fhir+json`).
 
 ## Signing in: SMART Backend Services
 
@@ -69,12 +69,62 @@ A patient has the MRN (`identifier`, system `urn:scopex:mrn`, type `MR`), the na
 | `gender` | `female`, `male`, `other`, `unknown`; several with commas |
 | `_count` | Results per page: 50 by default, at most 200 |
 
-Results come oldest first; follow the Bundle's `next` link for more. A parameter Scopex doesn't support, a modifier (such as `family:exact`) or a parameter given twice is refused with an OperationOutcome rather than ignored, so a typing mistake never returns every patient.
+Results come oldest first; follow the Bundle's `next` link for more. A page can hold fewer than `_count` entries, or none, and still have a `next` link: a search that skips most records stops early rather than reading the whole database. Keep following `next` until there is none. A parameter Scopex doesn't support, a modifier (such as `family:exact`) or a parameter given twice is refused with an OperationOutcome rather than ignored, so a typing mistake never returns every patient.
+
+## ServiceRequest: an ordered test
+
+Each test (panel) of an order is one ServiceRequest, with id `<order id>-<test code>` (an `_` in a test code becomes `.`).
+
+- `requisition`: the accession number (system `urn:scopex:accession`).
+- `identifier`: the EMR's placer order number (type `PLAC`), for tests ordered by an EMR.
+- `code`: the test code (system `urn:scopex:test`) and name.
+- `status`: `active` until its results are released, then `completed`; `revoked` when the order is cancelled.
+- `subject`, `authoredOn`, `priority`, and `requester` (the clinician's name as typed).
+
+| Parameter | |
+|---|---|
+| `_id` | ServiceRequest ids |
+| `patient`, `subject` | `Patient/<id>` or `<id>` |
+| `requisition` | The accession number |
+| `identifier` | The placer order number |
+| `code` | The test code, such as `CBC` |
+| `status` | `active`, `completed`, `revoked` |
+| `authored` | The day the order was placed, as for `issued` below |
+
+## DiagnosticReport: a test's released results
+
+One per released test, with the order's id as `basedOn` and `identifier` `<accession>-<test code>`. `issued` is when it was verified, `effectiveDateTime` when the specimen was collected, `result` lists its Observations, and the reviewer's comment is the `conclusion`. `status` is `final`, or `corrected` after a correction is verified; `meta.versionId` counts the versions.
+
+| Parameter | |
+|---|---|
+| `_id`, `patient`, `subject` | |
+| `identifier` | `<accession>-<test code>` |
+| `code` | The test code |
+| `based-on` | `ServiceRequest/<id>` |
+| `category` | `LAB` |
+| `issued` | A day, month or year, or an instant, with `ge`, `gt`, `le`, `lt` |
+
+## Observation: one result
+
+The id is the report's id and a hash of the result's name; it stays the same through corrections, so a corrected result replaces the one a system already has.
+
+- `code`: the LOINC code when the catalogue gives one (system `http://loinc.org`), and always the lab's own name for it (system `urn:scopex:analyte`).
+- `valueQuantity` for numbers (with `comparator` for results such as `<5`), else `valueString`. The unit is the catalogue's text: it is not claimed to be UCUM.
+- `interpretation`: the flag (`N`, `L`, `H`, `LL`, `HH`, `A`; HL7 v3 ObservationInterpretation codes).
+- `referenceRange`: the range used for this patient when the result was entered.
+- `status`, `meta.versionId`, `issued` and `effectiveDateTime` as for the report.
+
+| Parameter | |
+|---|---|
+| `_id`, `patient`, `subject`, `based-on` | |
+| `code` | `http://loinc.org|718-7`, `urn:scopex:analyte|Hemoglobin`, or a bare code (either) |
+| `category` | `laboratory` |
+| `date` | The collection time (or, without one, the release time), as for `issued` |
 
 ## What is never offered
 
-- Results that aren't released (drafts, results awaiting review).
-- Historical records (orders imported from an earlier system), unless **Export historical records** is on in lab settings. A patient known only from historical records is hidden too.
+- Results that aren't released (drafts, results awaiting review). While a correction is under review, the results released before it are offered.
+- Historical records (orders imported from an earlier system, and their results), unless **Export historical records** is on in lab settings. A patient known only from historical records is hidden too.
 - Legacy free-text reports from before Phase 2.
 
 ## The audit log

@@ -19,7 +19,7 @@ What works today:
 - Import historical records from an earlier system (admins): released as they were, marked "Imported record" on screen and in print, kept out of the dashboard, and not sent to other systems unless the lab turns that on
 - Analyzers connected through a lab bridge, a small service on the lab network ([install](docs/install-bridge.md)): HL7 v2 over TCP (MLLP), results matched to their orders as drafts or straight to review, a message log, and unmatched results to retry, assign or discard; an analyzer simulator for testing ([instrument profiles](docs/instruments/README.md))
 - EMR interfaces through the lab bridge: orders in from a hospital system (HL7 ORM^O01, OML^O21 over MLLP), each test kept by the EMR's placer number, and released results sent back (ORU^R01 over MLLP with acknowledgements, or files in a folder or on an SFTP server), corrections included, with retries and a list of what didn't arrive to send again
-- FHIR R4 for other systems ([guide](docs/fhir.md)): read and search patients, with SMART Backend Services sign-in (each system's own key pair, managed under Admin → FHIR clients)
+- FHIR R4 for other systems ([guide](docs/fhir.md)): read and search patients, ordered tests and released results (Patient, ServiceRequest, DiagnosticReport, Observation with LOINC codes), with SMART Backend Services sign-in (each system's own key pair, managed under Admin → FHIR clients)
 - PDF attachments on orders, such as referrals or an outside lab's report, listed on the patient report
 - Dashboard of tests ordered, results released and turnaround; old free-text reports stay read-only under "Legacy reports"
 - Two-factor sign-in (authenticator app plus backup codes), required for verifiers and admins
@@ -35,7 +35,7 @@ What works today:
 | 3 Imports | CSV/Excel import with column mapping, HL7 file import, PDF attachments |
 | 4 Lab bridge ✓ | On-site service connecting analyzers over ASTM (E1381/E1394) and HL7 v2/MLLP, serial or TCP; analyzer simulator; Zebra (ZPL) label printing |
 | 5 EMR interface ✓ | Orders in (ORM^O01, OML^O21), results out (ORU^R01) with acknowledgements and retries, file and SFTP export, HL7 analyzer host query |
-| 6 FHIR R4 | Patient (6a), ServiceRequest, DiagnosticReport and Observation APIs; SMART Backend Services |
+| 6 FHIR R4 | Patient, ServiceRequest, DiagnosticReport and Observation read and search; SMART Backend Services |
 | 7 Release readiness | Backup and restore, monitoring, validation toolkit, v1.0 |
 
 The full roadmap and the design decisions behind it are in [docs/roadmap.md](docs/roadmap.md).

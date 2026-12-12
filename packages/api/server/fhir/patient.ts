@@ -3,7 +3,7 @@ import type { Patient as FhirPatient } from '@medplum/fhirtypes';
 import Patient from '../models/Patient.js';
 import Order from '../models/Order.js';
 import { getSettings } from '../models/Settings.js';
-import { dateFilter, escapeRegex, FhirError, MRN_SYSTEM, token, type Search } from './common.ts';
+import { dateFilter, escapeRegex, FhirError, MRN_SYSTEM, page, token, type Search } from './common.ts';
 
 // Patients. Only what a clinical system needs to match one: the MRN, the
 // name, the date of birth and sex (no phone number). A patient whose orders
@@ -70,25 +70,15 @@ function filterOf(params: Map<string, string>) {
     return and.length ? { $and: and } : {};
 }
 
-// One page, oldest first, by id. Patients that can't be shown are skipped,
-// so a page is filled from further on.
-export async function searchPatients(search: Search): Promise<{ resources: FhirPatient[]; next: string | null }> {
+// One page, oldest first, by id. Patients that can't be shown are skipped.
+export async function searchPatients(search: Search) {
     const filter = filterOf(search.params);
-    const out: FhirPatient[] = [];
-    let after = search.cursor ? new mongoose.Types.ObjectId(search.cursor) : null;
-    for (;;) {
-        const need = search.count - out.length;
-        const batch = await Patient.find({ ...filter, ...(after ? { _id: { $gt: after } } : {}) })
-            .sort({ _id: 1 })
-            .limit(need + 1)
-            .lean();
-        const visible = await visiblePatients(batch.map((p) => p._id));
-        for (const p of batch) {
-            // Full, with this one still to come: there is a next page.
-            if (out.length === search.count) return { resources: out, next: String(after) };
-            after = p._id;
-            if (visible.has(String(p._id))) out.push(toPatient(p));
-        }
-        if (batch.length <= need) return { resources: out, next: null };
-    }
+    return page(
+        search,
+        (ids, limit) => Patient.find({ ...filter, ...ids }).sort({ _id: 1 }).limit(limit).lean(),
+        async (docs) => {
+            const visible = await visiblePatients(docs.map((p) => p._id));
+            return new Map(docs.filter((p) => visible.has(String(p._id))).map((p) => [String(p._id), [toPatient(p)]]));
+        },
+    );
 }
