@@ -3,10 +3,10 @@ import { t } from '../i18n';
 import { authClient } from '../lib/auth';
 import Drawer from './Drawer';
 
-// Signs a release: says what signing means and who is signing, and asks for
-// the person's password. onSign(password) resolves to null when signed, or to
+// Signs an action (a release by default): says what signing means and who is
+// signing, and asks for the person's password. onSign(password) resolves to null when signed, or to
 // an error message to show here (a wrong password keeps the drawer open).
-export default function SignDrawer({ open, onClose, onSign, subtitle }) {
+export default function SignDrawer({ open, onClose, onSign, subtitle, title = t('sign.title'), meaning = t('sign.meaning'), action = t('sign.action'), tone = 'primary' }) {
     const { data: session } = authClient.useSession();
     const [password, setPassword] = useState('');
     const [error, setError] = useState(null);
@@ -32,7 +32,7 @@ export default function SignDrawer({ open, onClose, onSign, subtitle }) {
         <Drawer
             open={open}
             onClose={onClose}
-            title={t('sign.title')}
+            title={title}
             subtitle={subtitle}
             width={460}
             footer={
@@ -40,14 +40,14 @@ export default function SignDrawer({ open, onClose, onSign, subtitle }) {
                     <button type="button" className="btn btn-ghost" onClick={onClose}>
                         {t('common.back')}
                     </button>
-                    <button type="submit" form="sign-form" className="btn btn-primary" disabled={busy || !password}>
-                        {t('sign.action')}
+                    <button type="submit" form="sign-form" className={`btn btn-${tone}`} disabled={busy || !password}>
+                        {action}
                     </button>
                 </>
             }
         >
             <form id="sign-form" className="stack" onSubmit={submit}>
-                <p className="notes">{t('sign.meaning')}</p>
+                <p className="notes">{meaning}</p>
                 <p className="muted small">{t('sign.as', { name: session?.user?.name || session?.user?.email || '' })}</p>
                 {error && (
                     <div className="banner banner-error" role="alert">

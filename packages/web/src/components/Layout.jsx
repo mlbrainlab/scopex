@@ -102,6 +102,7 @@ const ADMIN_LINKS = [
     ['/admin/bridges', 'nav.bridges'],
     ['/admin/printers', 'nav.printers'],
     ['/admin/fhir', 'nav.fhir'],
+    ['/admin/retention', 'nav.retention'],
 ];
 
 // How many analyzer results wait to be matched, and EMR orders that couldn't

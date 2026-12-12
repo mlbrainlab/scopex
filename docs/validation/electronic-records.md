@@ -36,11 +36,23 @@ Not signed this way: records imported from an earlier system (released there; ma
 - **The password only.** The signature uses the password, not an authenticator code (sign-in already needs both for verifiers and admins).
 - **No cryptographic signature on each record.** Integrity rests on access control and the tamper-evident audit log ([design](../audit-log.md)), not on per-record signatures.
 
-## What Scopex keeps
+## What Scopex keeps, and deleting old records
 
-Scopex deletes no patient, order, specimen, result version, report, attachment, message or audit row. There is no retention setting and no automatic purge: records stay until the lab removes them from the database itself. Released results are never changed; a correction adds a new version.
+Released results are never changed; a correction adds a new version. Nothing is deleted on its own: by default every patient, order, specimen, result version, report, document and message is kept for ever.
 
-This meets the minimum periods in CLIA (42 CFR 493.1105: at least 2 years for requests, records and reports, 10 for pathology reports) as long as the database and its backups are kept that long. If your rules also set a **maximum** (data protection law, for example), Scopex has no way to delete old records yet: plan for it with your database administrator, and keep the audit log's integrity in mind (deleting audit rows breaks the chain by design).
+A lab whose rules set a **maximum** keeping time (data protection law, for example) sets **Keep records for (years)** in Lab settings (2 or more; CLIA's minimum is 2 years, 10 for pathology reports, 42 CFR 493.1105) and has an admin delete what is past it on the **Records retention** page, or with `npm run purge -- --yes` on a Docker install. Both first count what would go; deleting needs the admin's password (the same check, attempt limit and audit as [signing a release](#signing-a-release)).
+
+**What goes:** an order whose work ended before the cutoff (its last release, or its cancellation), with its results and all their versions, specimens, documents and their files, EMR deliveries, the messages that named it, unmatched results and import rows. Then, by their own age: messages for no order left (unmatched, QC, duplicates), resolved or discarded unmatched results, finished label print jobs, imports with no order left and their kept files, documents attached to nothing, legacy reports, and patients with no orders left whose record is itself older than the cutoff.
+
+**What stays, however old:**
+
+- orders still in progress, orders with results not yet released (an open correction, for example), and orders whose results are still being sent to an EMR;
+- a message or import file that also names an order that stays: it goes with the last of its orders;
+- the **audit log**, always. Its rows name records by identifier, never by patient details, so they stay meaningful and the chain stays whole. Each purge is recorded: who started it, the cutoff, and what was deleted in counts only.
+
+**What a purge doesn't reach:** backups made before it (restoring one brings the records back: keep backups no longer than your rules allow), and copies other systems hold (EMRs, FHIR clients, the lab bridge's own 7-day queue). Once an order is deleted, an EMR could send the same placer number again and Scopex would take it as a new order.
+
+A purge works in steps and can be run again: if one stops part way (a timeout, a restart), the next run carries on.
 
 ## What expires on its own
 

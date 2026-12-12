@@ -114,6 +114,10 @@
       { "file": "packages/api/server/app.test.js", "match": "attachments" },
       { "file": "packages/api/server/app.test.js", "match": "legacy submissions" },
       { "file": "packages/api/server/storage/storage.test.js" } ] },
+    { "id": "REC-1", "area": "Records", "text": "Nothing is deleted on its own. With a retention period set (2 years or more, audited), an admin can count and then, with their password, delete records whose work ended before it: finished orders with everything that hangs off them, then old messages, imports, documents, legacy reports and patients left with no orders. Orders in progress or with unreleased or unsent results are kept, nothing newer is touched, audit rows are never deleted and the chain still holds; a run can be repeated.", "tests": [
+      { "file": "packages/api/server/retention.test.js" },
+      { "file": "packages/api/server/storage/storage.test.js" },
+      { "file": "packages/web/src/retention.test.jsx" } ] },
     { "id": "OPS-1", "area": "Operations", "text": "Health checks and metrics report state without patient data; metrics need their own token.", "tests": [
       { "file": "packages/api/server/monitoring.test.js" } ] },
     { "id": "OPS-2", "area": "Operations", "text": "Dashboard counts (orders, results awaiting review, turnaround) are computed by lab day.", "tests": [

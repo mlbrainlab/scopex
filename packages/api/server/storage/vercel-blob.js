@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { put, get } from '@vercel/blob';
+import { put, get, del } from '@vercel/blob';
 
 // Private Vercel Blob store (needs BLOB_READ_WRITE_TOKEN). Files are never
 // public: downloads are streamed through the API. Uploads go through the
 // function, so Vercel's 4.5 MB request body limit applies.
-export function createVercelBlobStorage(sdk = { put, get }) {
+export function createVercelBlobStorage(sdk = { put, get, del }) {
     return {
         name: 'vercel-blob',
         async put(buffer, { contentType } = {}) {
@@ -20,6 +20,10 @@ export function createVercelBlobStorage(sdk = { put, get }) {
             const result = await sdk.get(key, { access: 'private', useCache: false });
             if (!result || !result.stream) return null;
             return Readable.fromWeb(result.stream);
+        },
+        // Deleting a blob that is already gone is not an error.
+        async delete(key) {
+            await sdk.del(key);
         },
     };
 }

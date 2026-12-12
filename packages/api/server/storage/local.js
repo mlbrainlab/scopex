@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import { mkdir, writeFile, stat } from 'node:fs/promises';
+import { mkdir, writeFile, stat, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 
@@ -31,6 +31,14 @@ export function createLocalStorage({ dir }) {
                 return null;
             }
             return createReadStream(full);
+        },
+        // Gone already counts as deleted, so a purge cut short can run again.
+        async delete(key) {
+            try {
+                await unlink(resolve(key));
+            } catch (err) {
+                if (err.code !== 'ENOENT') throw err;
+            }
         },
     };
 }

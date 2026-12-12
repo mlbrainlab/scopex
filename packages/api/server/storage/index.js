@@ -5,6 +5,7 @@ import { createVercelBlobStorage } from './vercel-blob.js';
 // Storage drivers share one interface:
 //   put(buffer, { contentType }) -> key
 //   get(key) -> Node readable stream, or null if missing
+//   delete(key) -> removes the file; already gone is fine
 export function createStorage(options = config.storage) {
     switch (options.driver) {
         case 'local':

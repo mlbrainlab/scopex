@@ -35,6 +35,7 @@ import { createStorage } from './storage/index.js';
 import { demoRouter } from './demo.js';
 import { fhirRouter } from './fhir/router.ts';
 import { fhirClientsRouter } from './routes/fhirClients.ts';
+import { retentionRouter } from './routes/retention.ts';
 import { logger } from './logger.js';
 
 // The one Express app. server.js runs it as a server (Docker, local dev);
@@ -117,6 +118,7 @@ export function createApp({ storage = createStorage(), serveStatic = config.serv
     app.use('/api/v1/printers', printersRouter());
     app.use('/api/v1/print-jobs', printJobsRouter());
     app.use('/api/v1/fhir-clients', fhirClientsRouter());
+    app.use('/api/v1/retention', retentionRouter({ storage }));
     app.use('/api/v1/audit', auditRouter());
     app.use('/api/v1/me', meRouter());
     app.use('/api/v1/users', usersRouter());
